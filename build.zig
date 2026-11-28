@@ -30,7 +30,7 @@ fn generateDef(b: *Build, input_name: []const u8) Build.Module.Import {
     };
 }
 
-fn addFuzzStep(b: *Build, target: std.Build.ResolvedTarget, afl_clang_lto_path: ?[]const u8, aro_module: *std.Build.Module) !void {
+fn addFuzzStep(b: *Build, target: std.Build.ResolvedTarget, afl_clang_lto_path: ?[]const u8, aro_module: *std.Build.Module) *Build.Step {
     const fuzz_step = b.step("fuzz", "Build executable for fuzz testing.");
     const fuzz_lib = b.addLibrary(.{
         .name = "fuzz-lib",
@@ -60,6 +60,7 @@ fn addFuzzStep(b: *Build, target: std.Build.ResolvedTarget, afl_clang_lto_path: 
 
     fuzz_compile.addArtifactArg(fuzz_lib);
     fuzz_step.dependOn(&fuzz_install.step);
+    return fuzz_step;
 }
 
 pub fn build(b: *Build) !void {
@@ -162,11 +163,12 @@ pub fn build(b: *Build) !void {
         },
     });
 
-    b.installDirectory(.{
+    const install_headers = b.addInstallDirectory(.{
         .source_dir = b.path("include"),
         .install_dir = .prefix,
         .install_subdir = "include",
     });
+    b.getInstallStep().dependOn(&install_headers.step);
 
     const exe = b.addExecutable(.{
         .name = "arocc",
@@ -300,5 +302,6 @@ pub fn build(b: *Build) !void {
     tests_step.dependOn(integration_tests_step);
     tests_step.dependOn(record_tests_step);
 
-    try addFuzzStep(b, target, afl_clang_lto_path, aro_module);
+    const fuzz_step = addFuzzStep(b, target, afl_clang_lto_path, aro_module);
+    fuzz_step.dependOn(&install_headers.step);
 }

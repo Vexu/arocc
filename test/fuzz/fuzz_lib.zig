@@ -25,8 +25,8 @@ fn compileSlice(buf: []const u8) !void {
     const allocator = fixed_allocator.allocator();
     const io = std.Io.Threaded.global_single_threaded.io();
 
-    const aro_dir = try std.process.executablePathAlloc(io, allocator);
-    defer allocator.free(aro_dir);
+    const exe_path = try process.executablePathAlloc(io, allocator);
+    defer allocator.free(exe_path);
 
     var diagnostics: aro.Diagnostics = .{ .output = .ignore };
 
@@ -40,7 +40,14 @@ fn compileSlice(buf: []const u8) !void {
     });
     defer comp.deinit();
 
-    try comp.initSearchPath(&.{.{ .kind = .system, .path = aro_dir }}, false);
+    const toolchain: aro.Toolchain = .{ .opts = &.{ .aro_name = exe_path }, .comp = &comp };
+    var includes: std.ArrayList(Compilation.Include) = .empty;
+    defer includes.deinit(allocator);
+    toolchain.addBuiltinIncludeDir(&includes) catch |err| switch (err) {
+        error.FatalError => {}, // no builtin headers but we can still fuzz
+        error.OutOfMemory => return err,
+    };
+    try comp.initSearchPath(includes.items, false);
 
     const user_source = try comp.addSourceFromBuffer("<STDIN>", buf);
     const builtin = try comp.generateBuiltinMacros(.include_system_defines);
