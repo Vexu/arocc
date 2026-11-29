@@ -81,7 +81,25 @@ const Switch = struct {
 const Label = union(enum) {
     unresolved_goto: TokenIndex,
     label: Node.Index,
-    named_break: TokenIndex,
+};
+
+/// Identifiers of the labels that immediately precede a statement, innermost
+/// first. A label only names a loop or switch when it directly labels it.
+const LabelChain = struct {
+    name_tok: TokenIndex,
+    parent: ?*const LabelChain = null,
+};
+
+/// The kind of statement named by the labels in an `ActiveLabels` frame.
+const NamedStatement = enum { loop, switch_stmt };
+
+/// Labels of a loop or switch statement whose body is currently being parsed.
+/// Named break and continue operands resolve against this stack, so only the
+/// bodies of enclosing labeled loops and switches are in scope.
+const ActiveLabels = struct {
+    chain: *const LabelChain,
+    target: NamedStatement,
+    parent: ?*const ActiveLabels = null,
 };
 
 const InitContext = enum {
@@ -124,6 +142,7 @@ tree: Tree,
 syms: SymbolStack = .{},
 strings: std.array_list.Aligned(u8, .@"4") = .empty,
 labels: std.ArrayList(Label) = .empty,
+active_labels: ?*const ActiveLabels = null,
 list_buf: NodeList = .empty,
 decl_buf: NodeList = .empty,
 /// Function type parameters, also used for generic selection association
@@ -871,10 +890,42 @@ fn findLabel(p: *Parser, name: []const u8) ?TokenIndex {
                 }
             },
             .unresolved_goto => {},
-            .named_break => {},
         }
     }
     return null;
+}
+
+/// Resolves a named `break` or `continue` operand against the labels of the
+/// enclosing labeled loops and switches. Only the body of a labeled loop or
+/// switch is active, so operands in its header or in an unrelated statement
+/// that happens to follow it are not resolved against it.
+fn checkNamedJump(p: *Parser, label_tok: TokenIndex, is_continue: bool) Error!void {
+    const name = p.tokSlice(label_tok);
+    var active = p.active_labels;
+    while (active) |frame| : (active = frame.parent) {
+        var chain: ?*const LabelChain = frame.chain;
+        while (chain) |labels| : (chain = labels.parent) {
+            if (!mem.eql(u8, p.tokSlice(labels.name_tok), name)) continue;
+            if (is_continue and frame.target == .switch_stmt) {
+                try p.err(label_tok, .named_continue_switch, .{});
+            }
+            return;
+        }
+    }
+    try p.err(label_tok, .named_break_not_enclosing, .{p.tokSlice(label_tok - 1)});
+}
+
+/// Parses the body of a loop or switch statement, making the labels that
+/// directly name it visible to named break and continue operands.
+fn namedBody(p: *Parser, labels: ?*const LabelChain, target: NamedStatement) Error!Node.Index {
+    const old_active = p.active_labels;
+    var active: ActiveLabels = undefined;
+    if (labels) |chain| {
+        active = .{ .chain = chain, .target = target, .parent = old_active };
+        p.active_labels = &active;
+    }
+    defer p.active_labels = old_active;
+    return p.stmt(true, null);
 }
 
 fn nodeIs(p: *Parser, node: Node.Index, comptime tag: std.meta.Tag(Tree.Node)) bool {
@@ -1660,7 +1711,6 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
             for (p.labels.items) |item| switch (item) {
                 .label => {},
                 .unresolved_goto => |tok| try p.err(tok, .undeclared_label, .{p.tokSlice(tok)}),
-                .named_break => |tok| try p.err(tok, .named_break_not_enclosing, .{p.tokSlice(tok - 1)}),
             };
             if (p.computed_goto_tok) |goto_tok| {
                 if (!p.contains_address_of_label) try p.err(goto_tok, .invalid_computed_goto, .{});
@@ -5656,21 +5706,21 @@ fn asmStr(p: *Parser) Error!Result {
 ///  | keyword_return expr? ';'
 ///  | assembly ';'
 ///  | expr? ';'
-fn stmt(p: *Parser, check_unused: bool) Error!Node.Index {
+fn stmt(p: *Parser, check_unused: bool, labels: ?*const LabelChain) Error!Node.Index {
     const bare_stmt = blk: {
         const attr_state = p.wip_attrs.state(true);
         defer p.wip_attrs.restore(attr_state);
 
         try p.attributeSpecifier();
 
-        break :blk try p.attributedStmt(check_unused);
+        break :blk try p.attributedStmt(check_unused, labels);
     };
     try p.wip_attrs.applyStmtAttrs(p, bare_stmt);
     return bare_stmt;
 }
 
-fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
-    if (try p.labeledStmt()) |some| return some;
+fn attributedStmt(p: *Parser, check_unused: bool, labels: ?*const LabelChain) Error!Node.Index {
+    if (try p.labeledStmt(labels)) |some| return some;
     if (try p.compoundStmt(false, null)) |some| return some;
     const gpa = p.comp.gpa;
     if (p.eatToken(.keyword_if)) |kw_if| {
@@ -5680,8 +5730,8 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
         const opt_init, const cond = try p.selectionHeader(.scalar);
         try p.expectClosing(l_paren, .r_paren);
 
-        const then_body = try p.stmt(true);
-        const else_body = if (p.eatToken(.keyword_else)) |_| try p.stmt(true) else null;
+        const then_body = try p.stmt(true, null);
+        const else_body = if (p.eatToken(.keyword_else)) |_| try p.stmt(true, null) else null;
 
         if (p.nodeIs(then_body, .null_stmt) and else_body == null) {
             const semicolon_tok = then_body.get(&p.tree).null_stmt.semicolon_or_r_brace_tok;
@@ -5722,7 +5772,7 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
             p.@"switch" = old_switch;
         }
 
-        const body = try p.stmt(true);
+        const body = try p.namedBody(labels, .switch_stmt);
 
         return p.addNode(.{ .switch_stmt = .{
             .switch_tok = kw_switch,
@@ -5748,7 +5798,7 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
             const old_loop = p.in_loop;
             p.in_loop = true;
             defer p.in_loop = old_loop;
-            break :body try p.stmt(true);
+            break :body try p.namedBody(labels, .loop);
         };
 
         return p.addNode(.{ .while_stmt = .{
@@ -5762,7 +5812,7 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
             const old_loop = p.in_loop;
             p.in_loop = true;
             defer p.in_loop = old_loop;
-            break :body try p.stmt(true);
+            break :body try p.namedBody(labels, .loop);
         };
 
         _ = try p.expectToken(.keyword_while);
@@ -5836,7 +5886,7 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
             const old_loop = p.in_loop;
             p.in_loop = true;
             defer p.in_loop = old_loop;
-            break :body try p.stmt(true);
+            break :body try p.namedBody(labels, .loop);
         };
 
         return p.addNode(.{ .for_stmt = .{
@@ -5885,7 +5935,7 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
         if (opt_label) |label| {
             const c2y = p.comp.langopts.standard.atLeast(.c2y);
             try p.err(label, if (c2y) .c2y_named_break else .pre_c2y_named_break, .{"continue"});
-            try p.labels.append(gpa, .{ .named_break = label });
+            try p.checkNamedJump(label, true);
         } else if (!p.in_loop) try p.err(cont, .continue_not_in_loop, .{});
         _ = try p.expectToken(.semicolon);
         return p.addNode(.{ .continue_stmt = .{ .continue_tok = cont, .label = opt_label } });
@@ -5895,7 +5945,7 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
         if (opt_label) |label| {
             const c2y = p.comp.langopts.standard.atLeast(.c2y);
             try p.err(label, if (c2y) .c2y_named_break else .pre_c2y_named_break, .{"break"});
-            try p.labels.append(gpa, .{ .named_break = label });
+            try p.checkNamedJump(label, false);
         } else if (!p.in_loop and p.@"switch" == null) try p.err(br, .break_not_in_loop_or_switch, .{});
         _ = try p.expectToken(.semicolon);
         return p.addNode(.{ .break_stmt = .{ .break_tok = br, .label = opt_label } });
@@ -6017,7 +6067,7 @@ fn selectionHeader(p: *Parser, kind: enum { scalar, int }) Error!struct { ?Node.
 /// : IDENTIFIER ':' stmt
 /// | keyword_case integerConstExpr ':' stmt
 /// | keyword_default ':' stmt
-fn labeledStmt(p: *Parser) Error!?Node.Index {
+fn labeledStmt(p: *Parser, labels: ?*const LabelChain) Error!?Node.Index {
     if ((p.tok_ids[p.tok_i] == .identifier or p.tok_ids[p.tok_i] == .extended_identifier) and p.tok_ids[p.tok_i + 1] == .colon) {
         const name_tok = try p.expectIdentifier();
         const str = p.tokSlice(name_tok);
@@ -6060,31 +6110,9 @@ fn labeledStmt(p: *Parser) Error!?Node.Index {
             if (!any_unresolved) try p.addMaybeUnusued(labeled_stmt);
         }
 
-        node.labeled_stmt.body = try p.labelableStmt();
+        var chain: LabelChain = .{ .name_tok = name_tok, .parent = labels };
+        node.labeled_stmt.body = try p.labelableStmt(&chain);
         try p.tree.setNode(node, @backingInt(labeled_stmt));
-
-        {
-            const body_node = node.labeled_stmt.body.get(&p.tree);
-            const enclosing = switch (body_node) {
-                .switch_stmt, .for_stmt, .while_stmt, .do_while_stmt => true,
-                else => false,
-            };
-            var i: u32 = 0;
-            for (p.labels.items) |label| switch (label) {
-                .label, .unresolved_goto => {
-                    p.labels.items[i] = label;
-                    i += 1;
-                },
-                .named_break => |tok| {
-                    if (!mem.eql(u8, p.tokSlice(tok), str) or !enclosing) {
-                        try p.err(tok, .named_break_not_enclosing, .{p.tokSlice(tok - 1)});
-                    } else if (p.tok_ids[tok - 1] == .keyword_continue and body_node == .switch_stmt) {
-                        try p.err(tok, .named_continue_switch, .{});
-                    }
-                },
-            };
-            p.labels.items.len = i;
-        }
 
         if (applied_any and node.labeled_stmt.body.get(&p.tree) == .decl_stmt) {
             try p.err(attr_tok, .gnu_label_attr, .{});
@@ -6139,13 +6167,13 @@ fn labeledStmt(p: *Parser) Error!?Node.Index {
             .case_tok = case,
             .start = first_item.node,
             .end = if (second_item) |some| some.node else null,
-            .body = try p.labelableStmt(),
+            .body = try p.labelableStmt(labels),
         } });
     } else if (p.eatToken(.keyword_default)) |default| {
         _ = try p.expectToken(.colon);
         const node = try p.addNode(.{ .default_stmt = .{
             .default_tok = default,
-            .body = try p.labelableStmt(),
+            .body = try p.labelableStmt(labels),
         } });
 
         const @"switch" = p.@"switch" orelse {
@@ -6162,7 +6190,7 @@ fn labeledStmt(p: *Parser) Error!?Node.Index {
     } else return null;
 }
 
-fn labelableStmt(p: *Parser) Error!Node.Index {
+fn labelableStmt(p: *Parser, labels: ?*const LabelChain) Error!Node.Index {
     if (p.tok_ids[p.tok_i] == .r_brace) {
         try p.err(p.tok_i, .label_compound_end, .{});
         return p.addNode(.{ .null_stmt = .{
@@ -6174,7 +6202,7 @@ fn labelableStmt(p: *Parser) Error!Node.Index {
         try p.err(start, .label_decl, .{});
         return decl_stmt;
     }
-    return p.stmt(true);
+    return p.stmt(true, labels);
 }
 
 /// compoundStmt : '{' compoundStmtItem* '}'
@@ -6367,7 +6395,7 @@ fn compoundStmtItem(p: *Parser, ctx: *CompoundStmtContext) !void {
         }
         p.tok_i = ext;
     }
-    const s = try p.stmt(ctx.stmt_expr_state == null);
+    const s = try p.stmt(ctx.stmt_expr_state == null, null);
     if (ctx.stmt_expr_state) |opt_node| {
         opt_node.* = s;
     }
