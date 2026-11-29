@@ -324,7 +324,7 @@ fn getMultiarchTriple(target: *const Target) ?[]const u8 {
         .arm, .thumb => if (is_android) "arm-linux-androideabi" else if (target.abi == .gnu) "arm-linux-gnueabihf" else "arm-linux-gnueabi",
         .armeb, .thumbeb => if (target.abi == .gnu) "armeb-linux-gnueabihf" else "armeb-linux-gnueabi",
         .aarch64 => if (is_android) "aarch64-linux-android" else "aarch64-linux-gnu",
-        .aarch64_be => "aarch64_be-linux-gnu",
+        .aarch64be => "aarch64_be-linux-gnu",
         .x86 => if (is_android) "i686-linux-android" else "i386-linux-gnu",
         .x86_64 => if (is_android) "x86_64-linux-android" else if (target.abi == .gnux32) "x86_64-linux-gnux32" else "x86_64-linux-gnu",
         .m68k => "m68k-linux-gnu",
