@@ -1042,7 +1042,7 @@ pub fn parseAbiName(query: []const u8) ?Abi {
 pub fn isAbi(target: *const Target, query: []const u8) bool {
     var buf: [64]u8 = undefined;
     const lower = toLower(query, &buf) orelse return false;
-    if (std.meta.stringToEnum(Abi, lower)) |some| {
+    if (std.meta.stringToEnum(Abi, lower) orelse abi_aliases.get(lower)) |some| {
         if (some == .none and target.os.tag == .maccatalyst) {
             // Clang thinks maccatalyst has macabi
             return false;
