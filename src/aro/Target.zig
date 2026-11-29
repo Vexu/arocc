@@ -776,12 +776,22 @@ fn toLower(src: []const u8, dest: []u8) ?[]const u8 {
     return dest[0..src.len];
 }
 
+pub fn parseArch(result: *std.Target.Query, text: []const u8, sub_arch: *?SubArch) !void {
+    if (std.mem.eql(u8, text, "aarch64_32")) {
+        result.cpu_arch = .aarch64;
+        result.abi = .ilp32;
+        return;
+    }
+    result.cpu_arch, sub_arch.* = parseArchName(text) orelse return error.UnknownArch;
+}
+
 pub const ArchSubArch = struct { std.Target.Cpu.Arch, ?SubArch };
 pub fn parseArchName(query: []const u8) ?ArchSubArch {
     var buf: [64]u8 = undefined;
     const lower = toLower(query, &buf) orelse return null;
     if (std.meta.stringToEnum(std.Target.Cpu.Arch, lower)) |arch| return .{ arch, null };
     if (std.StaticStringMap(ArchSubArch).initComptime(.{
+        .{ "i86", .{ .x86_16, null } }, // llvm name -> zig name
         .{ "i386", .{ .x86, null } },
         .{ "i486", .{ .x86, null } },
         .{ "i586", .{ .x86, null } },
@@ -807,20 +817,21 @@ pub fn parseArchName(query: []const u8) ?ArchSubArch {
         .{ "aarch64_be", .{ .aarch64be, null } }, // llvm name -> zig name
         .{ "mipseb", .{ .mips, null } },
         .{ "mipsallegrex", .{ .mips, null } },
-        .{ "mipsisa32r6", .{ .mips, .mips_r6 } },
-        .{ "mipsr6", .{ .mips, .mips_r6 } },
+        .{ "mipsisa32r6", .{ .mipsr6, .mips_r6 } },
+        .{ "mipsr6", .{ .mipsr6, .mips_r6 } },
         .{ "mipsallegrexel", .{ .mipsel, null } },
-        .{ "mipsisa32r6el", .{ .mipsel, .mips_r6 } },
-        .{ "mipsr6el", .{ .mipsel, .mips_r6 } },
+        .{ "mipsisa32r6el", .{ .mipsr6el, .mips_r6 } },
+        .{ "mipsr6el", .{ .mipsr6el, .mips_r6 } },
         .{ "mips64eb", .{ .mips64, null } },
         .{ "mipsn32", .{ .mips64, null } },
-        .{ "mipsisa64r6", .{ .mips64, .mips_r6 } },
-        .{ "mips64r6", .{ .mips64, .mips_r6 } },
+        .{ "mipsisa32r6", .{ .mipsr6, .mips_r6 } },
+        .{ "mipsisa64r6", .{ .mips64r6, .mips_r6 } },
+        .{ "mips64r6", .{ .mips64r6, .mips_r6 } },
         .{ "mipsn32r6", .{ .mips64, .mips_r6 } },
         .{ "mipsn32el", .{ .mips64el, null } },
-        .{ "mipsisa64r6el", .{ .mips64el, .mips_r6 } },
-        .{ "mips64r6el", .{ .mips64el, .mips_r6 } },
-        .{ "mipsn32r6el", .{ .mips64el, .mips_r6 } },
+        .{ "mipsisa64r6el", .{ .mips64r6el, .mips_r6 } },
+        .{ "mips64r6el", .{ .mips64r6el, .mips_r6 } },
+        .{ "mipsn32r6el", .{ .mips64r6el, .mips_r6 } },
         .{ "systemz", .{ .s390x, null } },
         .{ "sparcv9", .{ .sparc64, null } },
         .{ "spirv32", .{ .spirv32, null } },
@@ -997,6 +1008,7 @@ pub fn parseOsName(query: []const u8) ?Os.Tag {
             .{ "macosx", .macos },
             .{ "win32", .windows },
             .{ "xros", .visionos },
+            .{ "lv2", .ps3 },
         }).get(lower) orelse return null;
 }
 
@@ -1404,7 +1416,7 @@ pub fn toLLVMTriple(target: *const Target, buf: []u8) []const u8 {
         .rtems => "rtems",
         .serenity => "serenity",
         .tvos => "tvos",
-        .uefi => "windows",
+        .uefi => "uefi",
         .visionos => "xros",
         .vulkan => "vulkan",
         .wasi => "wasi",
@@ -1465,6 +1477,113 @@ pub fn toLLVMTriple(target: *const Target, buf: []u8) []const u8 {
     };
     writer.writeAll(llvm_abi) catch unreachable;
     return writer.buffered();
+}
+
+test toLLVMTriple {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+
+    for (std.enums.values(Cpu.Arch)) |arch| {
+        for (std.enums.values(Os.Tag)) |os_tag| {
+            for (std.enums.values(Abi)) |abi| {
+                unknown: {
+                    const target: Target = .{
+                        .cpu = .{ .arch = arch, .model = .generic(arch), .features = .empty },
+                        .os = .{ .tag = os_tag, .version_range = .default(arch, os_tag, abi) },
+                        .abi = abi,
+                        .vendor = .unknown,
+                        .ofmt = .default(os_tag, arch),
+                    };
+                    var query: std.Target.Query = .{
+                        .dynamic_linker = .init(null),
+                    };
+
+                    var buf: [64]u8 = undefined;
+                    const llvm_triple = target.toLLVMTriple(&buf);
+                    var it = std.mem.splitScalar(u8, llvm_triple, '-');
+
+                    const llvm_arch = it.next().?;
+                    if (std.mem.eql(u8, llvm_arch, "unknown")) break :unknown;
+                    var sub_arch: ?SubArch = undefined;
+                    parseArch(&query, llvm_arch, &sub_arch) catch |e| {
+                        std.debug.print("unsupported llvm arch name: {s} in {s}, from {t}-{t}-{t}\n", .{ llvm_arch, llvm_triple, arch, os_tag, abi });
+                        return e;
+                    };
+
+                    const llvm_os = it.next().?;
+                    if (std.mem.eql(u8, llvm_os, "unknown")) break :unknown;
+                    parseOs(&query, llvm_os, null) catch |e| {
+                        std.debug.print("unsupported llvm os name: {s} in {s}, from {t}-{t}-{t}\n", .{ llvm_os, llvm_triple, arch, os_tag, abi });
+                        return e;
+                    };
+
+                    const llvm_abi = it.next().?;
+                    parseAbi(&query, llvm_abi, null) catch |e| {
+                        std.debug.print("unsupported llvm abi name: {s} in {s}, from {t}-{t}-{t}\n", .{ llvm_abi, llvm_triple, arch, os_tag, abi });
+                        return e;
+                    };
+
+                    const zig_target = b: {
+                        var zig_target_arena: std.heap.ArenaAllocator = .init(gpa);
+                        defer zig_target_arena.deinit();
+                        var zig_target_diags: std.zig.system.ResolveTargetDiagnostics = .none;
+                        break :b try std.zig.system.resolveTargetQuery(io, zig_target_arena.allocator(), query, &zig_target_diags);
+                    };
+
+                    const reparsed_target: Target = .{
+                        .cpu = zig_target.cpu,
+                        .os = zig_target.os,
+                        .abi = zig_target.abi,
+                        .vendor = .unknown,
+                        .ofmt = zig_target.ofmt,
+                        .dynamic_linker = zig_target.dynamic_linker,
+                    };
+
+                    checkTargetRoundtrip(target, reparsed_target) catch |e| {
+                        std.debug.print("{t}-{t}-{t} -> {s} -> {t}-{t}-{t}\n", .{ arch, os_tag, abi, llvm_triple, reparsed_target.cpu.arch, reparsed_target.os.tag, reparsed_target.abi });
+                        return e;
+                    };
+                }
+            }
+        }
+    }
+}
+
+fn checkTargetRoundtrip(target: Target, reparsed_target: Target) !void {
+    switch (target.cpu.arch) {
+        // No equivalent LLVM arch so cannot roundtrip
+        .mipsf32,
+        .mipsf64,
+        .mipsf64n8,
+        .mipsn8,
+        .mipsf32el,
+        .mipsf64el,
+        .mipsf64n8el,
+        .mipsn8el,
+        .mips64n8,
+        .mips64n8el,
+        .x86c16,
+        => {},
+        else => try std.testing.expectEqual(target.cpu.arch, reparsed_target.cpu.arch),
+    }
+    switch (target.os.tag) {
+        // No equivalent LLVM OS so cannot roundtrip
+        .maccatalyst => {},
+        else => try std.testing.expectEqual(target.os.tag, reparsed_target.os.tag),
+    }
+    switch (target.abi) {
+        // No equivalent LLVM ABI so cannot roundtrip
+        .gnun32sf, .musln32sf, .ohossf, .call0, .f32 => {},
+        // An equivalent only exists when targeting ARM
+        .sf => if (target.cpu.arch.isArm()) try std.testing.expectEqual(target.abi, reparsed_target.abi),
+        // Can only roundtrip via aarch64_32
+        .ilp32 => if (target.cpu.arch == .aarch64) try std.testing.expectEqual(target.abi, reparsed_target.abi),
+        // https://github.com/ziglang/zig/issues/25649
+        .n32, .n32f32, .n32sf => try std.testing.expectEqual(.musln32, reparsed_target.abi),
+        // https://github.com/ziglang/zig/issues/25649
+        .x32, .x32sf => try std.testing.expectEqual(.muslx32, reparsed_target.abi),
+        else => try std.testing.expectEqual(target.abi, reparsed_target.abi),
+    }
 }
 
 pub const DefaultPIStatus = enum { yes, no, depends_on_linker };
@@ -1771,15 +1890,22 @@ pub fn parseAbi(result: *std.Target.Query, text: []const u8, version_string: ?*[
             parseAbiName(text[0..i]) orelse return error.UnknownAbi, text[i + 1 ..],
         },
         else => {},
-    } else .{ parseAbiName(text) orelse {
-        if (mem.eql(u8, text, "macabi")) {
-            if (result.os_tag == .ios) {
-                result.os_tag = .maccatalyst;
+    } else .{
+        parseAbiName(text) orelse {
+            if (mem.eql(u8, text, "macabi")) {
+                if (result.os_tag == .ios) {
+                    result.os_tag = .maccatalyst;
+                    return;
+                }
+            } else if (mem.eql(u8, text, "unknown")) {
+                // If the ABI was previously populated, keep it.
+                if (result.abi == null) result.abi = .none;
                 return;
             }
-        }
-        return error.UnknownAbi;
-    }, "" };
+            return error.UnknownAbi;
+        },
+        "",
+    };
     result.abi = abi;
     if (version_string) |ptr| ptr.* = version_text;
 

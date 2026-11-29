@@ -984,8 +984,8 @@ fn parseTarget(
     const arch_name = it.first();
     const arch_is_native = mem.eql(u8, arch_name, "native");
     if (!arch_is_native) {
-        query.cpu_arch, opt_sub_arch = Target.parseArchName(arch_name) orelse {
-            return d.fatal("unknown architecture: '{s}'", .{arch_name});
+        Target.parseArch(&query, arch_name, &opt_sub_arch) catch |er| switch (er) {
+            error.UnknownArch => return d.fatal("unknown architecture: '{s}'", .{arch_name}),
         };
     }
     const arch = query.cpu_arch orelse @import("builtin").cpu.arch;
