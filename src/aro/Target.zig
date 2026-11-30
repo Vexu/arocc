@@ -1488,7 +1488,11 @@ test toLLVMTriple {
             for (std.enums.values(Abi)) |abi| {
                 unknown: {
                     const target: Target = .{
-                        .cpu = .{ .arch = arch, .model = .generic(arch), .features = .empty },
+                        .cpu = .{ .arch = arch, .model = Cpu.Model.generic(arch) orelse switch (arch) {
+                            .avr => &std.Target.avr.cpu.avr1,
+                            .amdgcn => &std.Target.amdgcn.cpu.gfx600,
+                            else => std.debug.panic("no generic cpu model available for {t}, needs a default for this test", .{arch}),
+                        }, .features = .empty },
                         .os = .{ .tag = os_tag, .version_range = .default(arch, os_tag, abi) },
                         .abi = abi,
                         .vendor = .unknown,
@@ -1496,6 +1500,7 @@ test toLLVMTriple {
                     };
                     var query: std.Target.Query = .{
                         .dynamic_linker = .init(null),
+                        .cpu_model = .{ .explicit = target.cpu.model },
                     };
 
                     var buf: [64]u8 = undefined;
@@ -1527,7 +1532,10 @@ test toLLVMTriple {
                         var zig_target_arena: std.heap.ArenaAllocator = .init(gpa);
                         defer zig_target_arena.deinit();
                         var zig_target_diags: std.zig.system.ResolveTargetDiagnostics = .none;
-                        break :b try std.zig.system.resolveTargetQuery(io, zig_target_arena.allocator(), query, &zig_target_diags);
+                        break :b std.zig.system.resolveTargetQuery(io, zig_target_arena.allocator(), query, &zig_target_diags) catch |e| {
+                            std.debug.print("could not resolve target from query {f} (from target: {t}-{t}-{t})\n", .{ std.fmt.alt(&query, .printZigTriple), arch, os_tag, abi });
+                            return e;
+                        };
                     };
 
                     const reparsed_target: Target = .{
@@ -1810,7 +1818,7 @@ test "alignment functions - smoke test" {
     const x86_64_target: Target = .{
         .abi = .default(.x86_64, linux.tag),
         .vendor = .unknown,
-        .cpu = Cpu.Model.generic(.x86_64).toCpu(.x86_64),
+        .cpu = Cpu.Model.generic(.x86_64).?.toCpu(.x86_64),
         .os = linux,
         .ofmt = .elf,
     };
@@ -1837,7 +1845,7 @@ test "target size/align tests" {
     const x86_target: Target = .{
         .abi = .default(.x86, linux.tag),
         .vendor = .unknown,
-        .cpu = Cpu.Model.generic(.x86).toCpu(.x86),
+        .cpu = Cpu.Model.generic(.x86).?.toCpu(.x86),
         .os = linux,
         .ofmt = .elf,
     };

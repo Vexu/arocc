@@ -1126,8 +1126,10 @@ fn parseTarget(
         var zig_target_arena: std.heap.ArenaAllocator = .init(d.comp.gpa);
         defer zig_target_arena.deinit();
         var zig_target_diags: std.zig.system.ResolveTargetDiagnostics = .none;
-        break :b std.zig.system.resolveTargetQuery(d.comp.io, zig_target_arena.allocator(), query, &zig_target_diags) catch |e|
-            return d.fatal("unable to resolve target: {s}", .{errorDescription(e)});
+        break :b std.zig.system.resolveTargetQuery(d.comp.io, zig_target_arena.allocator(), query, &zig_target_diags) catch |e| {
+            const diags_str = try zig_target_arena.allocator().print("{f}", .{zig_target_diags.fmt(&query, e)});
+            return d.fatal("{s}", .{diags_str});
+        };
     };
 
     if (zig_target.cCharSignedness() == null) {
