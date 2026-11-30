@@ -1130,6 +1130,19 @@ fn parseTarget(
             return d.fatal("unable to resolve target: {s}", .{errorDescription(e)});
     };
 
+    if (zig_target.cCharSignedness() == null) {
+        return d.fatal("unsupported target {s}: c char signedness is unknown", .{arch_os_abi});
+    }
+    inline for (@typeInfo(std.Target.CType).@"enum".field_names) |ctype_name| {
+        const ctype = @field(std.Target.CType, ctype_name);
+        if (zig_target.cTypeBitSize(ctype) == null) {
+            return d.fatal("unsupported target {s}: {s} bit size is unknown", .{ arch_os_abi, ctype_name });
+        }
+        if (zig_target.cTypeAlignment(ctype) == null) {
+            return d.fatal("unsupported target {s}: {s} alignment is unknown", .{ arch_os_abi, ctype_name });
+        }
+    }
+
     if (query.isNative()) {
         if (zig_target.os.tag.isDarwin()) {
             vendor = .apple;
