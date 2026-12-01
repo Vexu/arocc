@@ -14,5 +14,5 @@ _Static_assert(sizeof(signed long long) == 8, "wrong sizeof signed long long");
 
 /** manifest:
 syntax
-args = --target=avr-freestanding-none
+args = --target=avr-freestanding-none -mcpu=avr1
 */
