@@ -79,7 +79,14 @@ test "minUnsignedBits" {
     var comp = try Compilation.init(.testing);
     defer comp.deinit();
     const target_query = try std.Target.Query.parse(.{ .arch_os_abi = "x86_64-linux-gnu" });
-    comp.target = .fromZigTarget(try std.zig.system.resolveTargetQuery(std.testing.io, target_query));
+
+    const zig_target = b: {
+        var zig_target_arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer zig_target_arena.deinit();
+        var zig_target_diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        break :b try std.zig.system.resolveTargetQuery(std.testing.io, zig_target_arena.allocator(), target_query, &zig_target_diags);
+    };
+    comp.target = .fromZigTarget(zig_target);
 
     try Test.checkIntBits(&comp, 0, 0);
     try Test.checkIntBits(&comp, 1, 1);
@@ -114,7 +121,13 @@ test "minSignedBits" {
     var comp = try Compilation.init(.testing);
     defer comp.deinit();
     const target_query = try std.Target.Query.parse(.{ .arch_os_abi = "x86_64-linux-gnu" });
-    comp.target = .fromZigTarget(try std.zig.system.resolveTargetQuery(std.testing.io, target_query));
+    const zig_target = b: {
+        var zig_target_arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer zig_target_arena.deinit();
+        var zig_target_diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        break :b try std.zig.system.resolveTargetQuery(std.testing.io, zig_target_arena.allocator(), target_query, &zig_target_diags);
+    };
+    comp.target = .fromZigTarget(zig_target);
 
     try Test.checkIntBits(&comp, -1, 1);
     try Test.checkIntBits(&comp, -2, 2);
@@ -278,6 +291,15 @@ pub fn intCast(v: *Value, dest_ty: QualType, comp: *Compilation) !IntCastChangeK
     } else {
         return .none;
     }
+}
+
+/// Casts an integer to `dest_ty` and back to `src_ty`, possibly changing it.
+pub fn roundTrip(v: *Value, src_ty: QualType, dest_ty: QualType, comp: *Compilation) !enum { changed, unchanged } {
+    const original = v.*;
+    _ = try v.intCast(dest_ty, comp);
+    _ = try v.intCast(src_ty, comp);
+    const equal = v.compare(.eq, original, comp);
+    return if (equal) .unchanged else .changed;
 }
 
 /// Converts the stored value to a float of the specified type

@@ -984,8 +984,8 @@ fn parseTarget(
     const arch_name = it.first();
     const arch_is_native = mem.eql(u8, arch_name, "native");
     if (!arch_is_native) {
-        query.cpu_arch, opt_sub_arch = Target.parseArchName(arch_name) orelse {
-            return d.fatal("unknown architecture: '{s}'", .{arch_name});
+        Target.parseArch(&query, arch_name, &opt_sub_arch) catch |er| switch (er) {
+            error.UnknownArch => return d.fatal("unknown architecture: '{s}'", .{arch_name}),
         };
     }
     const arch = query.cpu_arch orelse @import("builtin").cpu.arch;
@@ -1122,8 +1122,28 @@ fn parseTarget(
         }
     }
 
-    const zig_target = std.zig.system.resolveTargetQuery(d.comp.io, query) catch |e|
-        return d.fatal("unable to resolve target: {s}", .{errorDescription(e)});
+    const zig_target = b: {
+        var zig_target_arena: std.heap.ArenaAllocator = .init(d.comp.gpa);
+        defer zig_target_arena.deinit();
+        var zig_target_diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        break :b std.zig.system.resolveTargetQuery(d.comp.io, zig_target_arena.allocator(), query, &zig_target_diags) catch |e| {
+            const diags_str = try zig_target_arena.allocator().print("{f}", .{zig_target_diags.fmt(&query, e)});
+            return d.fatal("{s}", .{diags_str});
+        };
+    };
+
+    if (zig_target.cCharSignedness() == null) {
+        return d.fatal("unsupported target {s}: c char signedness is unknown", .{arch_os_abi});
+    }
+    inline for (@typeInfo(std.Target.CType).@"enum".field_names) |ctype_name| {
+        const ctype = @field(std.Target.CType, ctype_name);
+        if (zig_target.cTypeBitSize(ctype) == null) {
+            return d.fatal("unsupported target {s}: {s} bit size is unknown", .{ arch_os_abi, ctype_name });
+        }
+        if (zig_target.cTypeAlignment(ctype) == null) {
+            return d.fatal("unsupported target {s}: {s} alignment is unknown", .{ arch_os_abi, ctype_name });
+        }
+    }
 
     if (query.isNative()) {
         if (zig_target.os.tag.isDarwin()) {

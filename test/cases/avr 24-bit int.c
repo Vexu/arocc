@@ -18,5 +18,5 @@ _Static_assert(sizeof(_Complex __int24) == 6, "");
 
 /** manifest:
 syntax
-args = --target=avr-freestanding-none
+args = --target=avr-freestanding-none -mcpu=avr1
 */
