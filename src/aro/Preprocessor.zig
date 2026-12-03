@@ -906,7 +906,11 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                         // if not, emit `GNU line marker directive requires a simple digit sequence`
                         const name = tokenizer.nextNoWS();
                         if (name.id == .eof or name.id == .nl) continue;
-                        if (name.id != .string_literal) try pp.err(name, .line_invalid_filename, .{});
+                        if (name.id != .string_literal) {
+                            try pp.err(name, .line_invalid_filename, .{});
+                            skipToNl(&tokenizer);
+                            continue;
+                        }
 
                         var marker_id: Token.Id = .linemarker;
                         var source_kind: Source.Kind = .user;
