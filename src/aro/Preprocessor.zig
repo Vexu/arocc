@@ -908,6 +908,7 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                         if (name.id == .eof or name.id == .nl) continue;
                         if (name.id != .string_literal) {
                             try pp.err(name, .line_invalid_filename, .{});
+                            skipToNl(&tokenizer);
                             continue;
                         }
 
