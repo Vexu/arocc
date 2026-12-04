@@ -3254,8 +3254,10 @@ fn embed(pp: *Preprocessor, tokenizer: *Tokenizer) MacroError!void {
     var suffix: ?Range = null;
     var if_empty: ?Range = null;
 
-    const eof = embed_args[embed_args.len - 1];
-    embed_args.len -= 1;
+    const eof: TokenWithExpansionLocs = if (embed_args.len > 0) embed_args[embed_args.len - 1] else .{ .id = .eof, .loc = .{ .id = .generated } };
+    if (embed_args.len > 0) {
+        embed_args.len -= 1;
+    }
 
     var it: EmbedArgIterator = .{
         .toks = embed_args,
