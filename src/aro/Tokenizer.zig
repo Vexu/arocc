@@ -1411,7 +1411,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .string_literal => {
             self.index += 1;
-            switch (self.buf[self.index]) {
+            switch (if (self.index < self.buf.len) self.buf[self.index] else 0) {
                 '\\' => {
                     continue :loop .string_escape_sequence;
                 },
@@ -1434,7 +1434,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .char_literal_start => {
             self.index += 1;
-            switch (self.buf[self.index]) {
+            switch (if (self.index < self.buf.len) self.buf[self.index] else 0) {
                 '\\' => {
                     continue :loop .char_escape_sequence;
                 },
@@ -1457,7 +1457,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .char_literal => {
             self.index += 1;
-            switch (self.buf[self.index]) {
+            switch (if (self.index < self.buf.len) self.buf[self.index] else 0) {
                 '\\' => {
                     continue :loop .char_escape_sequence;
                 },
@@ -1479,7 +1479,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .char_escape_sequence => {
             self.index += 1;
-            switch (self.buf[self.index]) {
+            switch (if (self.index < self.buf.len) self.buf[self.index] else 0) {
                 '\r', '\n' => {
                     id = .unterminated_char_literal;
                 },
@@ -1495,7 +1495,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .string_escape_sequence => {
             self.index += 1;
-            switch (self.buf[self.index]) {
+            switch (if (self.index < self.buf.len) self.buf[self.index] else 0) {
                 '\r', '\n' => {
                     id = .unterminated_string_literal;
                 },
@@ -1840,7 +1840,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .line_comment => {
             self.index += 1;
-            switch (self.buf[self.index]) {
+            switch (if (self.index < self.buf.len) self.buf[self.index] else 0) {
                 0 => {
                     if (self.index == self.buf.len) {
                         if (self.langopts.preserve_comments) {
@@ -1864,7 +1864,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .multi_line_comment => {
             self.index += 1;
-            switch (self.buf[self.index]) {
+            switch (if (self.index < self.buf.len) self.buf[self.index] else 0) {
                 0 => {
                     if (self.index == self.buf.len) {
                         id = .unterminated_comment;
@@ -1882,7 +1882,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .multi_line_comment_asterisk => {
             self.index += 1;
-            switch (self.buf[self.index]) {
+            switch (if (self.index < self.buf.len) self.buf[self.index] else 0) {
                 0 => {
                     if (self.index == self.buf.len) {
                         id = .unterminated_comment;
@@ -1908,7 +1908,7 @@ pub fn next(self: *Tokenizer) Token {
         },
         .multi_line_comment_done => {
             self.index += 1;
-            switch (self.buf[self.index]) {
+            switch (if (self.index < self.buf.len) self.buf[self.index] else 0) {
                 '\n' => {
                     start = self.index;
                     id = .nl;
