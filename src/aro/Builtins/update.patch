@@ -1,9 +1,9 @@
-diff --git c/clang/utils/TableGen/AroBuiltinsEmitter.cpp i/clang/utils/TableGen/AroBuiltinsEmitter.cpp
+diff --git a/clang/utils/TableGen/AroBuiltinsEmitter.cpp b/clang/utils/TableGen/AroBuiltinsEmitter.cpp
 new file mode 100644
-index 000000000..ceef8ac28
+index 000000000..d90b2df7f
 --- /dev/null
-+++ i/clang/utils/TableGen/AroBuiltinsEmitter.cpp
-@@ -0,0 +1,667 @@
++++ b/clang/utils/TableGen/AroBuiltinsEmitter.cpp
+@@ -0,0 +1,698 @@
 +#include "TableGenBackends.h"
 +#include "llvm/ADT/StringExtras.h"
 +#include "llvm/ADT/StringSwitch.h"
@@ -82,40 +82,33 @@ index 000000000..ceef8ac28
 +        }
 +        OS << "    .features = \"";
 +
-+        static std::pair<StringRef, StringRef> replacements[] = {
-+          { "transactional-execution", "te" },
-+          { "vector-enhancements-1", "vxeh" },
-+          { "vector-enhancements-2", "vxeh2" },
-+          { "vector-enhancements-3", "vxeh3" },
-+          { "vector", "vx" },
-+          { "nnp-assist", "nnpa" },
-+          { "miscellaneous-extensions-4", "minste4" },
-+          { "ci-insts", "gfx7" },
-+          { "gfx8-insts", "gfx8" },
-+          { "gfx9-insts", "gfx9" },
-+          { "gfx90a-insts", "gfx9_0a" },
-+          { "gfx940-insts", "gfx9_4" },
-+          { "gfx950-insts", "gfx9_5" },
-+          { "gfx10-insts", "gfx10" },
-+          { "gfx11-insts", "gfx11" },
-+          { "gfx12-insts", "gfx12" },
-+          { "gfx1250-insts", "gfx12_5" },
-+        };
++        if (Features.contains('|')) {
++          // This implementation assumes that all features-to-be-removed will be surrounded by
++          // `|`. It's possible that this assumption is wrong, in which case this implementation
++          // will need to be updated (e.g. if a feature that should be removed occurs after
++          // `(` or before `)`).
++          static StringRef removals[] = {
++            "sm_101", "sm_101a", "sm_101f", "sm_21"
++          };
 +
-+        StringRef Replaced = Features;
-+        for (auto &pair : replacements) {
-+          if (Features.starts_with(pair.first)) {
-+            OS << pair.second;
-+            Replaced = Features.slice(pair.first.size(), Features.size());
-+            break;
++          SmallVector<StringRef, 32> Parts;
++          Features.split(Parts, '|', Features.size(), true);
++
++          for (size_t i=0; i<Parts.size(); i++) {
++            auto part = Parts[i];
++            bool skip = false;
++            for (auto removal : removals) {
++              if (removal == part) {
++                skip = true;
++                break;
++              }
++            }
++            if (skip) continue;
++            if (i != 0) OS << '|';
++            EmitFeatures(OS, part);
 +          }
-+        }
-+
-+        for (char c : Replaced) {
-+          if (c == '.' || c == '-')
-+            OS <<'_';
-+          else
-+            OS << c;
++        } else {
++          EmitFeatures(OS, Features);
 +        }
 +        OS << "\"\n";
 +      }
@@ -124,6 +117,44 @@ index 000000000..ceef8ac28
 +        OS << "    .attributes = .{ " << Attributes << " }\n";
 +    }
 +    OS << "\n";
++  }
++
++  void EmitFeatures(llvm::raw_ostream &OS, StringRef Features) const {
++    static std::pair<StringRef, StringRef> replacements[] = {
++      { "transactional-execution", "te" },
++      { "vector-enhancements-1", "vxeh" },
++      { "vector-enhancements-2", "vxeh2" },
++      { "vector-enhancements-3", "vxeh3" },
++      { "vector", "vx" },
++      { "nnp-assist", "nnpa" },
++      { "miscellaneous-extensions-4", "minste4" },
++      { "ci-insts", "gfx7" },
++      { "gfx8-insts", "gfx8" },
++      { "gfx9-insts", "gfx9" },
++      { "gfx90a-insts", "gfx9_0a" },
++      { "gfx940-insts", "gfx9_4" },
++      { "gfx950-insts", "gfx9_5" },
++      { "gfx10-insts", "gfx10" },
++      { "gfx11-insts", "gfx11" },
++      { "gfx12-insts", "gfx12" },
++      { "gfx1250-insts", "gfx12_5" },
++    };
++
++    StringRef Replaced = Features;
++    for (auto &pair : replacements) {
++      if (Features.starts_with(pair.first)) {
++        OS << pair.second;
++        Replaced = Features.slice(pair.first.size(), Features.size());
++        break;
++      }
++    }
++
++    for (char c : Replaced) {
++      if (c == '.' || c == '-')
++        OS <<'_';
++      else
++        OS << c;
++    }
 +  }
 +
 +  void EmitXMacro(llvm::raw_ostream &OS) const {
@@ -671,10 +702,10 @@ index 000000000..ceef8ac28
 +    OS << "\"\n\n";
 +  }
 +}
-diff --git c/clang/utils/TableGen/CMakeLists.txt i/clang/utils/TableGen/CMakeLists.txt
+diff --git a/clang/utils/TableGen/CMakeLists.txt b/clang/utils/TableGen/CMakeLists.txt
 index 8b5e00c18..1d699fd29 100644
---- c/clang/utils/TableGen/CMakeLists.txt
-+++ i/clang/utils/TableGen/CMakeLists.txt
+--- a/clang/utils/TableGen/CMakeLists.txt
++++ b/clang/utils/TableGen/CMakeLists.txt
 @@ -27,6 +27,7 @@ add_tablegen(clang-tblgen CLANG
    RISCVVEmitter.cpp
    SveEmitter.cpp
@@ -683,10 +714,10 @@ index 8b5e00c18..1d699fd29 100644
    )
  
  target_link_libraries(clang-tblgen PRIVATE clangSupport_tablegen)
-diff --git c/clang/utils/TableGen/NeonEmitter.cpp i/clang/utils/TableGen/NeonEmitter.cpp
+diff --git a/clang/utils/TableGen/NeonEmitter.cpp b/clang/utils/TableGen/NeonEmitter.cpp
 index 6c90b55db..daf492c1c 100644
---- c/clang/utils/TableGen/NeonEmitter.cpp
-+++ i/clang/utils/TableGen/NeonEmitter.cpp
+--- a/clang/utils/TableGen/NeonEmitter.cpp
++++ b/clang/utils/TableGen/NeonEmitter.cpp
 @@ -576,6 +576,7 @@ class NeonEmitter {
    std::map<std::string, std::deque<Intrinsic>, std::less<>> IntrinsicMap;
    unsigned UniqueNumber;
@@ -710,10 +741,10 @@ index 6c90b55db..daf492c1c 100644
 +
 +#endif
 \ No newline at end of file
-diff --git c/clang/utils/TableGen/TableGen.cpp i/clang/utils/TableGen/TableGen.cpp
+diff --git a/clang/utils/TableGen/TableGen.cpp b/clang/utils/TableGen/TableGen.cpp
 index cc02b0816..c79019383 100644
---- c/clang/utils/TableGen/TableGen.cpp
-+++ i/clang/utils/TableGen/TableGen.cpp
+--- a/clang/utils/TableGen/TableGen.cpp
++++ b/clang/utils/TableGen/TableGen.cpp
 @@ -50,6 +50,8 @@ enum ActionType {
    GenClangBasicReader,
    GenClangBasicWriter,
@@ -747,10 +778,10 @@ index cc02b0816..c79019383 100644
    case GenClangBuiltinTemplates:
      EmitClangBuiltinTemplates(Records, OS);
      break;
-diff --git c/clang/utils/TableGen/TableGenBackends.h i/clang/utils/TableGen/TableGenBackends.h
+diff --git a/clang/utils/TableGen/TableGenBackends.h b/clang/utils/TableGen/TableGenBackends.h
 index 87a6ddda2..1777d5f5d 100644
---- c/clang/utils/TableGen/TableGenBackends.h
-+++ i/clang/utils/TableGen/TableGenBackends.h
+--- a/clang/utils/TableGen/TableGenBackends.h
++++ b/clang/utils/TableGen/TableGenBackends.h
 @@ -97,6 +97,10 @@ void EmitClangBuiltins(const llvm::RecordKeeper &Records,
                         llvm::raw_ostream &OS);
  void EmitClangBuiltinDocs(const llvm::RecordKeeper &Records,
@@ -762,11 +793,11 @@ index 87a6ddda2..1777d5f5d 100644
  void EmitClangBuiltinTemplates(const llvm::RecordKeeper &Records,
                                 llvm::raw_ostream &OS);
  
-diff --git c/update_builtin_defs.zig i/update_builtin_defs.zig
+diff --git a/update_builtin_defs.zig b/update_builtin_defs.zig
 new file mode 100644
 index 000000000..bba16077a
 --- /dev/null
-+++ i/update_builtin_defs.zig
++++ b/update_builtin_defs.zig
 @@ -0,0 +1,476 @@
 +const std = @import("std");
 +const Allocator = std.mem.Allocator;
