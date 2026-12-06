@@ -886,7 +886,11 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                         if (digits.id == .eof or digits.id == .nl) continue;
                         const name = tokenizer.nextNoWS();
                         if (name.id == .eof or name.id == .nl) continue;
-                        if (name.id != .string_literal) try pp.err(name, .line_invalid_filename, .{});
+                        if (name.id != .string_literal) {
+                            try pp.err(name, .line_invalid_filename, .{});
+                            skipToNl(&tokenizer);
+                            continue;
+                        }
                         try pp.expectNl(&tokenizer);
 
                         if (new_line) |line| tokenizer.line = line;
