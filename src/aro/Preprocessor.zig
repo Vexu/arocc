@@ -878,15 +878,21 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                     },
                     .keyword_line => {
                         // #line number "file"
+                        const marker_kind: []const u8 = "#line";
+
                         const digits = tokenizer.nextNoWS();
                         if (digits.id != .pp_num) try pp.err(digits, .line_simple_digit, .{});
                         const new_line = std.fmt.parseInt(u32, pp.tokSlice(digits), 10) catch null;
-                        if (new_line == null) try pp.err(digits, .line_invalid_number, .{"#line"});
+                        if (new_line == null) try pp.err(digits, .line_invalid_number, .{marker_kind});
 
                         if (digits.id == .eof or digits.id == .nl) continue;
                         const name = tokenizer.nextNoWS();
                         if (name.id == .eof or name.id == .nl) continue;
-                        if (name.id != .string_literal) try pp.err(name, .line_invalid_filename, .{});
+                        if (name.id != .string_literal) {
+                            try pp.err(name, .line_invalid_filename, .{marker_kind});
+                            skipToNl(&tokenizer);
+                            continue;
+                        }
                         try pp.expectNl(&tokenizer);
 
                         if (new_line) |line| tokenizer.line = line;
@@ -900,13 +906,19 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                     },
                     .pp_num => {
                         // # number "file" flags
+                        const marker_kind: []const u8 = "line marker";
+
                         const new_line = std.fmt.parseInt(u32, pp.tokSlice(directive), 10) catch null;
-                        if (new_line == null) try pp.err(directive, .line_invalid_number, .{"line marker"});
+                        if (new_line == null) try pp.err(directive, .line_invalid_number, .{marker_kind});
 
                         // if not, emit `GNU line marker directive requires a simple digit sequence`
                         const name = tokenizer.nextNoWS();
                         if (name.id == .eof or name.id == .nl) continue;
-                        if (name.id != .string_literal) try pp.err(name, .line_invalid_filename, .{});
+                        if (name.id != .string_literal) {
+                            try pp.err(name, .line_invalid_filename, .{marker_kind});
+                            skipToNl(&tokenizer);
+                            continue;
+                        }
 
                         var marker_id: Token.Id = .linemarker;
                         var source_kind: Source.Kind = .user;

@@ -69,7 +69,7 @@ pub const line_simple_digit: Diagnostic = .{
 };
 
 pub const line_invalid_filename: Diagnostic = .{
-    .fmt = "invalid filename for #line directive",
+    .fmt = "invalid filename for {s} directive",
     .kind = .@"error",
 };
 
