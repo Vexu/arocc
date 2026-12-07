@@ -650,34 +650,14 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                         if (overflowed)
                             return pp.fatal(directive, "too many #if nestings", .{});
 
-                        const macro_name = (try pp.expectMacroName(&tokenizer)) orelse continue;
-                        try pp.expectNl(&tokenizer);
-                        if (pp.defines.get(macro_name) != null) {
-                            if_context.set(.until_endif);
-                            if (pp.verbose) {
-                                pp.verboseLog(directive, "entering then branch of #ifdef", .{});
-                            }
-                        } else {
-                            if_context.set(.until_else);
-                            try pp.skip(&tokenizer, .until_else);
-                            if (pp.verbose) {
-                                pp.verboseLog(directive, "entering else branch of #ifdef", .{});
-                            }
-                        }
+                        try pp.macroConditional(&tokenizer, &if_context, .defined, directive, "#ifdef");
                     },
                     .keyword_ifndef => {
                         const overflowed = if_context.increment();
                         if (overflowed)
                             return pp.fatal(directive, "too many #if nestings", .{});
 
-                        const macro_name = (try pp.expectMacroName(&tokenizer)) orelse continue;
-                        try pp.expectNl(&tokenizer);
-                        if (pp.defines.get(macro_name) == null) {
-                            if_context.set(.until_endif);
-                        } else {
-                            if_context.set(.until_else);
-                            try pp.skip(&tokenizer, .until_else);
-                        }
+                        try pp.macroConditional(&tokenizer, &if_context, .not_defined, directive, "#ifndef");
                     },
                     .keyword_elif => {
                         if (if_context.level == 0) {
@@ -718,30 +698,7 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                             guard_name = null;
                         }
                         switch (if_context.get()) {
-                            .until_else => {
-                                const macro_name = try pp.expectMacroName(&tokenizer);
-                                if (macro_name == null) {
-                                    if_context.set(.until_else);
-                                    try pp.skip(&tokenizer, .until_else);
-                                    if (pp.verbose) {
-                                        pp.verboseLog(directive, "entering else branch of #elifdef", .{});
-                                    }
-                                } else {
-                                    try pp.expectNl(&tokenizer);
-                                    if (pp.defines.get(macro_name.?) != null) {
-                                        if_context.set(.until_endif);
-                                        if (pp.verbose) {
-                                            pp.verboseLog(directive, "entering then branch of #elifdef", .{});
-                                        }
-                                    } else {
-                                        if_context.set(.until_else);
-                                        try pp.skip(&tokenizer, .until_else);
-                                        if (pp.verbose) {
-                                            pp.verboseLog(directive, "entering else branch of #elifdef", .{});
-                                        }
-                                    }
-                                }
-                            },
+                            .until_else => try pp.macroConditional(&tokenizer, &if_context, .defined, directive, "#elifdef"),
                             .until_endif => try pp.skip(&tokenizer, .until_endif),
                             .until_endif_seen_else => {
                                 try pp.err(directive, .elifdef_after_else, .{});
@@ -761,30 +718,7 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                             guard_name = null;
                         }
                         switch (if_context.get()) {
-                            .until_else => {
-                                const macro_name = try pp.expectMacroName(&tokenizer);
-                                if (macro_name == null) {
-                                    if_context.set(.until_else);
-                                    try pp.skip(&tokenizer, .until_else);
-                                    if (pp.verbose) {
-                                        pp.verboseLog(directive, "entering else branch of #elifndef", .{});
-                                    }
-                                } else {
-                                    try pp.expectNl(&tokenizer);
-                                    if (pp.defines.get(macro_name.?) == null) {
-                                        if_context.set(.until_endif);
-                                        if (pp.verbose) {
-                                            pp.verboseLog(directive, "entering then branch of #elifndef", .{});
-                                        }
-                                    } else {
-                                        if_context.set(.until_else);
-                                        try pp.skip(&tokenizer, .until_else);
-                                        if (pp.verbose) {
-                                            pp.verboseLog(directive, "entering else branch of #elifndef", .{});
-                                        }
-                                    }
-                                }
-                            },
+                            .until_else => try pp.macroConditional(&tokenizer, &if_context, .not_defined, directive, "#elifndef"),
                             .until_endif => try pp.skip(&tokenizer, .until_endif),
                             .until_endif_seen_else => {
                                 try pp.err(directive, .elifdef_after_else, .{});
@@ -821,11 +755,10 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                             try pp.err(directive, .endif_without_if, .{});
                             continue;
                         } else if (if_context.level == 1) {
-                            const saved_tokenizer = tokenizer;
-                            defer tokenizer = saved_tokenizer;
+                            var tmp_tokenizer = tokenizer;
 
-                            var next = tokenizer.nextNoWS();
-                            while (next.id == .nl) : (next = tokenizer.nextNoWS()) {}
+                            var next = tmp_tokenizer.nextNoWS();
+                            while (next.id == .nl) : (next = tmp_tokenizer.nextNoWS()) {}
                             if (next.id != .eof) guard_name = null;
                         }
                         if_context.decrement();
@@ -1009,6 +942,38 @@ fn preprocessExtra(pp: *Preprocessor, source: Source) MacroError!TokenWithExpans
                 start_of_line = false;
                 try pp.expandMacro(&tokenizer, tok);
             },
+        }
+    }
+}
+
+fn macroConditional(
+    pp: *Preprocessor,
+    tokenizer: *Tokenizer,
+    if_context: *IfContext,
+    kind: enum { defined, not_defined },
+    directive: RawToken,
+    log_name: []const u8,
+) !void {
+    const macro_name = (try pp.expectMacroName(tokenizer)) orelse {
+        if_context.set(.until_else);
+        try pp.skip(tokenizer, .until_else);
+        if (pp.verbose) {
+            pp.verboseLog(directive, "entering else branch of {s}", .{log_name});
+        }
+        return;
+    };
+    try pp.expectNl(tokenizer);
+
+    if ((pp.defines.get(macro_name) != null) == (kind == .defined)) {
+        if_context.set(.until_endif);
+        if (pp.verbose) {
+            pp.verboseLog(directive, "entering then branch of {s}", .{log_name});
+        }
+    } else {
+        if_context.set(.until_else);
+        try pp.skip(tokenizer, .until_else);
+        if (pp.verbose) {
+            pp.verboseLog(directive, "entering else branch of {s}", .{log_name});
         }
     }
 }
