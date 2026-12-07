@@ -3149,18 +3149,8 @@ fn recordDecl(p: *Parser) Error!bool {
 
     const err_start = p.diagnostics.errors;
     const base_qt: QualType = blk: {
-        const qt = (try p.specQual(false)) orelse return false;
-        if (qt.isC23Auto()) {
-            const tok: u32 = @intCast(mem.findScalarLast(Token.Id, p.tok_ids[0..p.tok_i], .keyword_auto) orelse p.tok_i);
-            try p.err(tok, .c23_auto_not_allowed, .{if (p.record.kind == .keyword_struct) "struct member" else "union member"});
-            break :blk .invalid;
-        }
-        if (qt.isAutoType()) {
-            const tok: u32 = @intCast(mem.findScalarLast(Token.Id, p.tok_ids[0..p.tok_i], .keyword_auto_type) orelse p.tok_i);
-            try p.err(tok, .auto_type_not_allowed, .{if (p.record.kind == .keyword_struct) "struct member" else "union member"});
-            break :blk .invalid;
-        }
-        break :blk qt;
+        const qt = (try p.specQual(.record_field)) orelse return false;
+        break :blk if (qt.isAuto()) .invalid else qt;
     };
     const warn_missing_declaration = p.diagnostics.errors == err_start;
 
@@ -3340,21 +3330,36 @@ fn recordDecl(p: *Parser) Error!bool {
     return true;
 }
 
+const SpecQualKind = enum {
+    /// If a typename can appear in the same place as an expression
+    /// invalid specifiers cannot be handled until a type specifier has been parsed.
+    start_with_type_spec,
+    /// If a type name is expected invalid qualifiers can be handled immediately.
+    typename_expected,
+    /// Same as `typename_expected` but adds an extra warning about auto types.
+    record_field,
+};
+
 /// specQual : typeSpec+
-fn specQual(p: *Parser, start_with_type_spec: bool) Error!?QualType {
+fn specQual(p: *Parser, kind: SpecQualKind) Error!?QualType {
     var builder: TypeStore.Builder = .{ .parser = p };
     var any = false;
 
     // If a typename can appear in the same place as an expression
     // a non-type specifier should cause an expected expression error.
-    if (start_with_type_spec) {
+    if (kind == .start_with_type_spec) {
         if (!try p.typeSpec(&builder)) return null;
         any = true;
     }
 
+    var warned_auto = false;
     while (true) {
         switch (p.tok_ids[p.tok_i]) {
             .keyword_auto_type => {
+                if (kind == .record_field and !warned_auto) {
+                    try p.err(p.tok_i, .auto_type_not_allowed, .{if (p.record.kind == .keyword_struct) "struct member" else "union member"});
+                    warned_auto = true;
+                }
                 try p.err(p.tok_i, .auto_type_extension, .{});
                 try builder.combine(.auto_type, p.tok_i); // always invalid
                 p.tok_i += 1;
@@ -3362,6 +3367,10 @@ fn specQual(p: *Parser, start_with_type_spec: bool) Error!?QualType {
                 continue;
             },
             .keyword_auto => if (p.comp.langopts.standard.atLeast(.c23)) {
+                if (kind == .record_field and !warned_auto) {
+                    try p.err(p.tok_i, .c23_auto_not_allowed, .{if (p.record.kind == .keyword_struct) "struct member" else "union member"});
+                    warned_auto = true;
+                }
                 try builder.combine(.c23_auto, p.tok_i); // always invalid
                 p.tok_i += 1;
                 any = true;
@@ -3444,7 +3453,7 @@ fn enumSpec(p: *Parser) Error!QualType {
 
         const fixed_attr_state = p.wip_attrs.state(true);
         defer p.wip_attrs.restore(fixed_attr_state);
-        const fixed = (try p.specQual(false)) orelse {
+        const fixed = (try p.specQual(.typename_expected)) orelse {
             if (p.record.kind != .invalid) {
                 // This is a bit field.
                 p.tok_i -= 1;
@@ -4562,11 +4571,11 @@ fn paramDecls(p: *Parser) Error!?[]Type.Func.Param {
 
 /// typeName : specQual abstractDeclarator
 fn typeName(p: *Parser) Error!?QualType {
-    return p.typeNameExtra(true);
+    return p.typeNameExtra(.start_with_type_spec);
 }
 
 fn expectTypeName(p: *Parser, closing: Token.Id) Error!QualType {
-    return (try p.typeNameExtra(false)) orelse {
+    return (try p.typeNameExtra(.typename_expected)) orelse {
         try p.err(p.tok_i, .expected_type, .{});
         p.skipTo(closing);
         p.tok_i -= 1;
@@ -4574,11 +4583,11 @@ fn expectTypeName(p: *Parser, closing: Token.Id) Error!QualType {
     };
 }
 
-fn typeNameExtra(p: *Parser, start_with_type_spec: bool) Error!?QualType {
+fn typeNameExtra(p: *Parser, kind: SpecQualKind) Error!?QualType {
     const attr_state = p.wip_attrs.state(true);
     defer p.wip_attrs.restore(attr_state);
 
-    var qt = (try p.specQual(start_with_type_spec)) orelse return null;
+    var qt = (try p.specQual(kind)) orelse return null;
     qt = try p.wip_attrs.applyTypeAttrs(p, qt);
     if (try p.declarator(qt, .abstract)) |abstract_d| {
         if (abstract_d.old_style_func) |tok_i| try p.err(tok_i, .invalid_old_style_params, .{});
