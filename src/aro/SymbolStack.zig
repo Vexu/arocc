@@ -78,23 +78,12 @@ pub fn popScope(s: *SymbolStack) void {
     s.active_len -= 1;
 }
 
-pub fn findTypedef(s: *SymbolStack, p: *Parser, name: StringId, name_tok: TokenIndex, no_type_yet: bool) !?Symbol {
+pub fn findTypedef(s: *SymbolStack, name: StringId, no_type_yet: bool) !?Symbol {
     const prev = s.lookup(name, .vars) orelse s.lookup(name, .tags) orelse return null;
     switch (prev.kind) {
         .typedef => return prev,
-        .@"struct" => {
+        .@"struct", .@"union", .@"enum" => {
             if (no_type_yet) return null;
-            try p.err(name_tok, .must_use_struct, .{p.tokSlice(name_tok)});
-            return prev;
-        },
-        .@"union" => {
-            if (no_type_yet) return null;
-            try p.err(name_tok, .must_use_union, .{p.tokSlice(name_tok)});
-            return prev;
-        },
-        .@"enum" => {
-            if (no_type_yet) return null;
-            try p.err(name_tok, .must_use_enum, .{p.tokSlice(name_tok)});
             return prev;
         },
         else => return null,

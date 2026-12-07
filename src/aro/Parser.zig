@@ -2783,8 +2783,20 @@ fn typeSpec(p: *Parser, builder: *TypeStore.Builder) Error!bool {
                 if (declspec_found) {
                     interned_name = try p.comp.internString(p.tokSlice(p.tok_i));
                 }
-                const typedef = (try p.syms.findTypedef(p, interned_name, p.tok_i, builder.type != .none)) orelse break;
+                const typedef = (try p.syms.findTypedef(interned_name, builder.type != .none)) orelse break;
                 p.markUsed(typedef.node);
+                switch (typedef.kind) {
+                    .@"struct" => {
+                        try p.err(p.tok_i, .must_use_struct, .{p.tokSlice(p.tok_i)});
+                    },
+                    .@"union" => {
+                        try p.err(p.tok_i, .must_use_union, .{p.tokSlice(p.tok_i)});
+                    },
+                    .@"enum" => {
+                        try p.err(p.tok_i, .must_use_enum, .{p.tokSlice(p.tok_i)});
+                    },
+                    else => {},
+                }
                 if (!builder.combineTypedef(typedef.qt)) break;
             },
             .keyword_bit_int => {
@@ -3135,42 +3147,22 @@ fn recordDeclItem(p: *Parser) Error!void {
 fn recordDecl(p: *Parser) Error!bool {
     const gpa = p.comp.gpa;
 
-    var warn_missing_declaration = true;
+    const err_start = p.diagnostics.errors;
     const base_qt: QualType = blk: {
-        const start = p.tok_i;
-        var builder: TypeStore.Builder = .{ .parser = p };
-        while (true) {
-            if (try p.typeSpec(&builder)) continue;
-            const id = p.tok_ids[p.tok_i];
-            switch (id) {
-                .keyword_auto => {
-                    if (!p.comp.langopts.standard.atLeast(.c23)) break;
-
-                    try p.err(p.tok_i, .c23_auto_not_allowed, .{if (p.record.kind == .keyword_struct) "struct member" else "union member"});
-                    try builder.combine(.c23_auto, p.tok_i);
-                },
-                .keyword_auto_type => {
-                    try p.err(p.tok_i, .auto_type_extension, .{});
-                    try p.err(p.tok_i, .auto_type_not_allowed, .{if (p.record.kind == .keyword_struct) "struct member" else "union member"});
-                    try builder.combine(.auto_type, p.tok_i);
-                },
-                .identifier, .extended_identifier => {
-                    if (builder.type != .none) break;
-                    try p.err(p.tok_i, .unknown_type_name, .{p.tokSlice(p.tok_i)});
-                    builder.type = .{ .other = .invalid };
-                    warn_missing_declaration = false;
-                },
-                else => break,
-            }
-            p.tok_i += 1;
-            break;
+        const qt = (try p.specQual(false)) orelse return false;
+        if (qt.isC23Auto()) {
+            const tok: u32 = @intCast(mem.findScalarLast(Token.Id, p.tok_ids[0..p.tok_i], .keyword_auto) orelse p.tok_i);
+            try p.err(tok, .c23_auto_not_allowed, .{if (p.record.kind == .keyword_struct) "struct member" else "union member"});
+            break :blk .invalid;
         }
-        if (p.tok_i == start) return false;
-        break :blk switch (builder.type) {
-            .auto_type, .c23_auto => .invalid,
-            else => try builder.finish(),
-        };
+        if (qt.isAutoType()) {
+            const tok: u32 = @intCast(mem.findScalarLast(Token.Id, p.tok_ids[0..p.tok_i], .keyword_auto_type) orelse p.tok_i);
+            try p.err(tok, .auto_type_not_allowed, .{if (p.record.kind == .keyword_struct) "struct member" else "union member"});
+            break :blk .invalid;
+        }
+        break :blk qt;
     };
+    const warn_missing_declaration = p.diagnostics.errors == err_start;
 
     try p.attributeSpecifier();
 
@@ -3363,14 +3355,30 @@ fn specQual(p: *Parser, start_with_type_spec: bool) Error!?QualType {
     while (true) {
         switch (p.tok_ids[p.tok_i]) {
             .keyword_auto_type => {
+                try p.err(p.tok_i, .auto_type_extension, .{});
                 try builder.combine(.auto_type, p.tok_i); // always invalid
                 p.tok_i += 1;
+                any = true;
                 continue;
             },
             .keyword_auto => if (p.comp.langopts.standard.atLeast(.c23)) {
                 try builder.combine(.c23_auto, p.tok_i); // always invalid
                 p.tok_i += 1;
+                any = true;
                 continue;
+            },
+            .identifier, .extended_identifier => if (!any) {
+                const interned_name = try p.comp.internString(p.tokSlice(p.tok_i));
+
+                if (interned_name != p.string_ids.declspec_id and
+                    (try p.syms.findTypedef(interned_name, false)) == null)
+                {
+                    try p.err(p.tok_i, .unknown_type_name, .{p.tokSlice(p.tok_i)});
+                    builder.type = .{ .other = .invalid };
+                    p.tok_i += 1;
+                    any = true;
+                    continue;
+                }
             },
             else => {},
         }
