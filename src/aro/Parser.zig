@@ -2786,15 +2786,9 @@ fn typeSpec(p: *Parser, builder: *TypeStore.Builder) Error!bool {
                 const typedef = (try p.syms.findTypedef(interned_name, builder.type != .none)) orelse break;
                 p.markUsed(typedef.node);
                 switch (typedef.kind) {
-                    .@"struct" => {
-                        try p.err(p.tok_i, .must_use_struct, .{p.tokSlice(p.tok_i)});
-                    },
-                    .@"union" => {
-                        try p.err(p.tok_i, .must_use_union, .{p.tokSlice(p.tok_i)});
-                    },
-                    .@"enum" => {
-                        try p.err(p.tok_i, .must_use_enum, .{p.tokSlice(p.tok_i)});
-                    },
+                    .@"struct" => try p.err(p.tok_i, .must_use_struct, .{p.tokSlice(p.tok_i)}),
+                    .@"union" => try p.err(p.tok_i, .must_use_union, .{p.tokSlice(p.tok_i)}),
+                    .@"enum" => try p.err(p.tok_i, .must_use_enum, .{p.tokSlice(p.tok_i)}),
                     else => {},
                 }
                 if (!builder.combineTypedef(typedef.qt)) break;
@@ -3147,12 +3141,11 @@ fn recordDeclItem(p: *Parser) Error!void {
 fn recordDecl(p: *Parser) Error!bool {
     const gpa = p.comp.gpa;
 
-    const err_start = p.diagnostics.errors;
-    const base_qt: QualType = blk: {
+    const base_qt: QualType, const warn_missing_declaration = blk: {
+        const err_start = p.diagnostics.errors;
         const qt = (try p.specQual(.record_field)) orelse return false;
-        break :blk if (qt.isAuto()) .invalid else qt;
+        break :blk .{ if (qt.isAuto()) .invalid else qt, p.diagnostics.errors == err_start };
     };
-    const warn_missing_declaration = p.diagnostics.errors == err_start;
 
     try p.attributeSpecifier();
 
