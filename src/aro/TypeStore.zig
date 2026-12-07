@@ -3328,6 +3328,12 @@ pub const Builder = struct {
         if (b.typedef) return b.parser.err(source_tok, .cannot_combine_spec, .{"type-name"});
         if (b.typeof) return b.parser.err(source_tok, .cannot_combine_spec, .{"typeof"});
 
+        if (base_qt.isInvalid() or base_qt.isAuto()) {
+            b.type = .{ .other = .invalid };
+            b.atomic_type = source_tok;
+            return;
+        }
+
         const new_spec = TypeStore.Builder.fromType(b.parser.comp, base_qt);
         try b.combine(new_spec, source_tok);
 

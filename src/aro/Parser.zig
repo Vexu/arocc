@@ -1463,6 +1463,10 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
         _ = try p.expectToken(.semicolon);
 
         missing_decl: {
+            if (decl_spec.qt.isInvalid() or decl_spec.qt.isAuto()) {
+                try p.err(first_tok, .missing_declaration, .{});
+                return true;
+            }
             if (decl_spec.qt.type(p.comp) == .typeof) {
                 // we follow GCC and clang's behavior here
                 try p.err(first_tok, .missing_declaration, .{});
@@ -4237,6 +4241,8 @@ fn declarator(
             // QualType.base inlined here because of potential
             // .declarator_combine.
             if (cur._index == .declarator_combine) break;
+            if (cur.isInvalid()) break;
+            if (cur.isAuto()) break;
             switch (cur.type(p.comp)) {
                 .typeof => |typeof_ty| cur = typeof_ty.base,
                 .typedef => |typedef_ty| cur = typedef_ty.base,
