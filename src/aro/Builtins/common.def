@@ -60,6 +60,10 @@ __builtin_va_arg_pack_len
     .param_str = "i"
     .attributes = .{ .custom_typecheck = true }
 
+__builtin_shuffle
+    .param_str = "v."
+    .attributes = .{ .@"const" = true, .custom_typecheck = true, .const_evaluable = true }
+
 # Generated from clang/include/clang/Basic/Builtins.td
 
 __atomic_add_fetch

@@ -8985,6 +8985,73 @@ fn shufflevector(p: *Parser, builtin_tok: TokenIndex) Error!Result {
     };
 }
 
+/// shuffle : __builtin_shuffle '(' assignExpr ',' assignExpr (',' assignExpr)? ')'
+fn shuffle(p: *Parser, builtin_tok: TokenIndex) Error!Result {
+    const l_paren = try p.expectToken(.l_paren);
+
+    const vec0_tok = p.tok_i;
+    const vec0 = try p.expect(assignExpr);
+    _ = try p.expectToken(.comma);
+    const vec1_tok = p.tok_i;
+    const opt_vec1: ?Result, const mask_tok, const mask = blk: {
+        const first = try p.expect(assignExpr);
+        if (p.eatToken(.comma) == null) {
+            break :blk .{ null, vec1_tok, first };
+        }
+        const mask_tok = p.tok_i;
+        const mask = try p.expect(assignExpr);
+        break :blk .{ first, mask_tok, mask };
+    };
+
+    try p.expectClosing(l_paren, .r_paren);
+
+    const vec0_vector: ?Type.Vector = vector: {
+        if (vec0.qt.isInvalid()) break :vector null;
+        if (vec0.qt.get(p.comp, .vector)) |a| break :vector a;
+
+        try p.err(vec0_tok, .shuffle_arg_vectors, .{});
+        break :vector null;
+    };
+    if (opt_vec1) |vec1| {
+        if (vec0_vector != null and !vec1.qt.isInvalid()) {
+            if (!vec0.qt.eql(vec1.qt, p.comp)) {
+                try p.err(vec0_tok, .shuffle_arg_match, .{});
+            }
+        }
+    }
+    mask: {
+        if (mask.qt.isInvalid()) break :mask;
+        if (mask.qt.get(p.comp, .vector)) |mask_vector| {
+            if (mask_vector.elem.isInt(p.comp)) {
+                if (vec0_vector) |arg_vector| {
+                    if (mask_vector.len != arg_vector.len) {
+                        try p.err(vec0_tok, .shuffle_vector_len, .{});
+                    } else if (mask_vector.elem.bitSizeof(p.comp) != arg_vector.elem.bitSizeof(p.comp)) {
+                        try p.err(vec0_tok, .shuffle_vector_elem_size, .{});
+                    }
+                }
+                break :mask;
+            }
+        }
+        try p.err(mask_tok, .shuffle_mask, .{});
+    }
+
+    const res_qt: QualType = if (vec0_vector != null) vec0.qt else .invalid;
+
+    return .{
+        .qt = res_qt,
+        .node = try p.addNode(.{
+            .builtin_shuffle = .{
+                .builtin_tok = builtin_tok,
+                .qt = res_qt,
+                .vec0 = vec0.node,
+                .vec1 = if (opt_vec1) |vec1| vec1.node else null,
+                .mask = mask.node,
+            },
+        }),
+    };
+}
+
 /// convertvector : __builtin_convertvector '(' assignExpr ',' typeName ')'
 fn convertvector(p: *Parser, builtin_tok: TokenIndex) Error!Result {
     const l_paren = try p.expectToken(.l_paren);
@@ -10688,6 +10755,7 @@ fn checkArrayBounds(p: *Parser, index: Result, array: Result, tok: TokenIndex) !
 ///  | compoundLiteral
 ///  | genericSelection
 ///  | shufflevector
+///  | shuffle
 ///  | convertvector
 ///  | typesCompatible
 ///  | chooseExpr
@@ -10859,6 +10927,7 @@ fn primaryExpr(p: *Parser, eval: bool) Error!?Result {
                         .__builtin_types_compatible_p => return try p.typesCompatible(name_tok),
                         .__builtin_convertvector => return try p.convertvector(name_tok),
                         .__builtin_shufflevector => return try p.shufflevector(name_tok),
+                        .__builtin_shuffle => return try p.shuffle(name_tok),
                         .__builtin_bit_cast => return try p.builtinBitCast(name_tok),
                         else => {},
                     },

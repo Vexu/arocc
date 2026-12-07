@@ -1136,6 +1136,31 @@ pub const shufflevector_index_too_big: Diagnostic = .{
     .kind = .@"error",
 };
 
+pub const shuffle_arg_vectors: Diagnostic = .{
+    .fmt = "'__builtin_shuffle' argument must be a vector",
+    .kind = .@"error",
+};
+
+pub const shuffle_arg_match: Diagnostic = .{
+    .fmt = "first two arguments to '__builtin_shuffle' must have the same type",
+    .kind = .@"error",
+};
+
+pub const shuffle_mask: Diagnostic = .{
+    .fmt = "last argument to '__builtin_shuffle' must be an integer vector",
+    .kind = .@"error",
+};
+
+pub const shuffle_vector_len: Diagnostic = .{
+    .fmt = "argument vector and mask vector of '__builtin_shuffle' must have the same number of elements",
+    .kind = .@"error",
+};
+
+pub const shuffle_vector_elem_size: Diagnostic = .{
+    .fmt = "elements of argument vector and mask vector of '__builtin_shuffle' must have the same bit size",
+    .kind = .@"error",
+};
+
 pub const case_val_unavailable: Diagnostic = .{
     .fmt = "case value must be an integer constant expression",
     .kind = .@"error",
