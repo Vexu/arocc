@@ -195,6 +195,8 @@ union { int x; char c[4]; }
   ua = {1},
   ub = {.c={'a','b','b','a'}};
 
+r n={[1] = 1};
+
 /** manifest:
 syntax
 skip = TODO missing uninitialized in own initializer warning
@@ -264,4 +266,5 @@ initializers.c:191:33: warning: initializer overrides previous initialization [-
 initializers.c:191:19: note: previous initialization
 initializers.c:191:38: warning: initializer overrides previous initialization [-Winitializer-overrides]
 initializers.c:191:23: note: previous initialization
+initializers.c:198:1: error: unknown type name 'r'
 */
