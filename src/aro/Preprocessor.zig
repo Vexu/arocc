@@ -3616,12 +3616,27 @@ fn findIncludeFilenameToken(
         }
     }
 
+    const source_str = switch (first.id) {
+        .string_literal, .macro_string => true,
+        .unterminated_string_literal, .unterminated_char_literal, .empty_char_literal => |tag| {
+            try pp.err(first, invalidTokenDiagnostic(tag), .{});
+            try pp.err(first, .expected_filename, .{});
+            return error.InvalidInclude;
+        },
+        .unterminated_comment => {
+            try pp.err(first, .unterminated_comment, .{});
+            try pp.err(first, .expected_filename, .{});
+            return error.InvalidInclude;
+        },
+        .whitespace, .comment => unreachable,
+        else => if (first.id.isMacroIdentifier()) false else {
+            try pp.err(first, .expected_filename, .{});
+            return error.InvalidInclude;
+        },
+    };
+
     const gpa = pp.comp.gpa;
     const source_tok = tokFromRaw(first);
-    const source_str = switch (source_tok.id) {
-        .string_literal, .macro_string => true,
-        else => false,
-    };
 
     pp.top_expansion_buf.items.len = 0;
     defer if (embed_args == null) for (pp.top_expansion_buf.items) |tok| TokenWithExpansionLocs.free(tok.expansion_locs, gpa);
