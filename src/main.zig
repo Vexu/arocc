@@ -60,12 +60,7 @@ pub fn main(init: process.Init.Minimal) u8 {
 
     var stderr_buf: [1024]u8 = undefined;
     var stderr = std.Io.File.stderr().writer(io, &stderr_buf);
-    var diagnostics: Diagnostics = .{
-        .output = .{ .to_writer = .{
-            .mode = std.Io.Terminal.Mode.detect(io, stderr.file, false, false) catch .no_color,
-            .writer = &stderr.interface,
-        } },
-    };
+    var diagnostics: Diagnostics = .outputToFile(io, &stderr);
 
     var comp = Compilation.init(.{
         .gpa = gpa,
