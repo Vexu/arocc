@@ -161,9 +161,9 @@ wip_attrs: Attribute.Wip = .{},
 /// Tentative definitions that require a delayed diagnostic unless completed later.
 /// For incomplete records/enums, the key stores the type name and the value is a variable name token.
 /// For incomplete arrays, the key stores the variable name and the value is the name token.
-tentative_defs: std.AutoArrayHashMapUnmanaged(TentativeDefinitionKey, TokenIndex) = .empty,
+tentative_defs: std.array_hash_map.Auto(TentativeDefinitionKey, TokenIndex) = .empty,
 
-maybe_unused_decl: std.AutoArrayHashMapUnmanaged(Node.Index, bool) = .empty,
+maybe_unused_decl: std.array_hash_map.Auto(Node.Index, bool) = .empty,
 /// Error count before the function body was parsed. No unused warnings are
 /// issued if there were errors in the body.
 local_unused_err_count: u32 = 0,

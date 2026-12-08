@@ -30,7 +30,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     const input = try cwd.readFileAlloc(io, input_path, gpa, .unlimited);
     defer gpa.free(input);
 
-    var values: std.StringArrayHashMapUnmanaged([]const []const u8) = .empty;
+    var values: std.array_hash_map.String([]const []const u8) = .empty;
     var properties: std.ArrayList([]const u8) = .empty;
     var headers: std.ArrayList([]const u8) = .empty;
 
@@ -87,12 +87,12 @@ pub fn main(init: std.process.Init.Minimal) !void {
     // As a sanity check, confirm that the minimal perfect hashing doesn't
     // have any collisions
     {
-        var index_set = std.AutoHashMap(usize, void).init(arena);
-        defer index_set.deinit();
+        var index_set: std.AutoHashMap(usize, void) = .empty;
+        defer index_set.deinit(arena);
 
         for (values.keys()) |name| {
             const index = builder.getUniqueIndex(name).?;
-            const result = try index_set.getOrPut(index);
+            const result = try index_set.getOrPut(arena, index);
             if (result.found_existing) {
                 std.debug.panic("clobbered {}, name={s}\n", .{ index, name });
             }
@@ -357,7 +357,7 @@ const DafsaBuilder = struct {
             .allocator = allocator,
             .arena = arena.state,
             .unchecked_nodes = .empty,
-            .minimized_nodes = .{},
+            .minimized_nodes = .empty,
         };
     }
 

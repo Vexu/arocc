@@ -221,7 +221,8 @@ pub const Suffix = enum {
             if (len != buf.len) continue;
 
             for (parts) |part| {
-                const lower = std.ascii.lowerString(&scratch, part);
+                std.ascii.lowerString(scratch[0..part.len], part);
+                const lower = scratch[0..part.len];
                 if (mem.find(u8, buf, part) == null and mem.find(u8, buf, lower) == null) continue :top;
             }
             if (tag.isMSVCExtension() and !allow_msvc_extensions) continue;
