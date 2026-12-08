@@ -3460,6 +3460,15 @@ fn enumSpec(p: *Parser) Error!QualType {
             try p.err(colon, .enum_fixed, .{});
             break :fixed .int;
         };
+        if (fixed.isInvalid()) break :fixed .int;
+        if (fixed.isAutoType()) {
+            try p.err(ty_start, .auto_type_not_allowed, .{"enum's underlying type"});
+            break :fixed .int;
+        }
+        if (fixed.isC23Auto()) {
+            try p.err(ty_start, .c23_auto_not_allowed, .{"enum's underlying type"});
+            break :fixed .int;
+        }
 
         var final = try p.wip_attrs.applyTypeAttrs(p, fixed);
         try p.diagnoseIgnoredAttrs();
@@ -4586,7 +4595,15 @@ fn typeNameExtra(p: *Parser, kind: SpecQualKind) Error!?QualType {
     const attr_state = p.wip_attrs.state(true);
     defer p.wip_attrs.restore(attr_state);
 
+    const start = p.tok_i;
     var qt = (try p.specQual(kind)) orelse return null;
+    if (qt.isAutoType()) {
+        try p.err(start, .auto_type_not_allowed, .{"type name"});
+        qt = .invalid;
+    } else if (qt.isC23Auto()) {
+        try p.err(start, .c23_auto_not_allowed, .{"type name"});
+        qt = .invalid;
+    }
     qt = try p.wip_attrs.applyTypeAttrs(p, qt);
     if (try p.declarator(qt, .abstract)) |abstract_d| {
         if (abstract_d.old_style_func) |tok_i| try p.err(tok_i, .invalid_old_style_params, .{});

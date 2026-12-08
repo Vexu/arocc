@@ -9,6 +9,7 @@ syntax
 
 missing declarator on invalid type.c:1:9: error: unknown type name 'o'
 missing declarator on invalid type.c:1:1: warning: declaration does not declare anything [-Wmissing-declaration]
+missing declarator on invalid type.c:2:9: error: '__auto_type' not allowed in type name
 missing declarator on invalid type.c:2:1: warning: declaration does not declare anything [-Wmissing-declaration]
 missing declarator on invalid type.c:3:1: warning: declaration does not declare anything [-Wmissing-declaration]
 missing declarator on invalid type.c:4:1: error: unknown type name 'o'
