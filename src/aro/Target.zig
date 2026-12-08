@@ -1874,6 +1874,10 @@ pub fn cTypeBitSize(target: *const Target, c_type: std.Target.CType) u16 {
     return target.toZigTarget().cTypeBitSize(c_type).?;
 }
 
+pub fn cTypeByteSize(target: *const Target, c_type: std.Target.CType) u16 {
+    return target.toZigTarget().cTypeByteSize(c_type).?;
+}
+
 pub fn cTypeAlignment(target: *const Target, c_type: std.Target.CType) u16 {
     return target.toZigTarget().cTypeAlignment(c_type).?;
 }
