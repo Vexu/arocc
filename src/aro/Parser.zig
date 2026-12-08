@@ -3460,6 +3460,15 @@ fn enumSpec(p: *Parser) Error!QualType {
             try p.err(colon, .enum_fixed, .{});
             break :fixed .int;
         };
+        if (fixed.isInvalid()) break :fixed .int;
+        if (fixed.isAutoType()) {
+            try p.err(ty_start, .auto_type_not_allowed, .{"enum's underlying type"});
+            break :fixed .int;
+        }
+        if (fixed.isC23Auto()) {
+            try p.err(ty_start, .c23_auto_not_allowed, .{"enum's underlying type"});
+            break :fixed .int;
+        }
 
         var final = try p.wip_attrs.applyTypeAttrs(p, fixed);
         try p.diagnoseIgnoredAttrs();
@@ -4586,7 +4595,15 @@ fn typeNameExtra(p: *Parser, kind: SpecQualKind) Error!?QualType {
     const attr_state = p.wip_attrs.state(true);
     defer p.wip_attrs.restore(attr_state);
 
+    const start = p.tok_i;
     var qt = (try p.specQual(kind)) orelse return null;
+    if (qt.isAutoType()) {
+        try p.err(start, .auto_type_not_allowed, .{"type name"});
+        qt = .invalid;
+    } else if (qt.isC23Auto()) {
+        try p.err(start, .c23_auto_not_allowed, .{"type name"});
+        qt = .invalid;
+    }
     qt = try p.wip_attrs.applyTypeAttrs(p, qt);
     if (try p.declarator(qt, .abstract)) |abstract_d| {
         if (abstract_d.old_style_func) |tok_i| try p.err(tok_i, .invalid_old_style_params, .{});
@@ -4738,14 +4755,14 @@ fn designation(p: *Parser, il: *InitList, init_qt: QualType, index_list: *IndexL
     var cur_il = il;
     while (true) {
         if (p.eatToken(.l_bracket)) |l_bracket| {
-            const array_ty = cur_qt.get(p.comp, .array) orelse {
-                try p.err(l_bracket, .invalid_array_designator, .{cur_qt});
-                return error.ParsingFailed;
-            };
             const expr_tok = p.tok_i;
             const index_res = try p.integerConstExpr(.gnu_folding_extension);
             try p.expectClosing(l_bracket, .r_bracket);
             if (cur_qt.isInvalid()) continue;
+            const array_ty = cur_qt.get(p.comp, .array) orelse {
+                try p.err(l_bracket, .invalid_array_designator, .{cur_qt});
+                return error.ParsingFailed;
+            };
 
             if (index_res.val.opt_ref == .none) {
                 try p.err(expr_tok, .expected_integer_constant_expr, .{});

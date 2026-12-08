@@ -327,7 +327,11 @@ pub const State = struct {
 const Diagnostics = @This();
 
 output: union(enum) {
-    to_writer: std.Io.Terminal,
+    to_writer: struct {
+        writer: *std.Io.Writer,
+        mode: std.Io.Terminal.Mode,
+        prev_location: ?Source.ExpandedLocation = null,
+    },
     to_list: struct {
         messages: std.ArrayList(Message) = .empty,
         arena: std.heap.ArenaAllocator,
@@ -361,6 +365,19 @@ pub fn deinit(d: *Diagnostics) void {
         },
     }
 }
+
+pub fn outputToFile(io: std.Io, writer: *std.Io.File.Writer) Diagnostics {
+    return .{ .output = .{ .to_writer = .{
+        .mode = std.Io.Terminal.Mode.detect(io, writer.file, false, false) catch .no_color,
+        .writer = &writer.interface,
+    } } };
+}
+
+pub fn outputToList(arena: std.heap.ArenaAllocator) Diagnostics {
+    return .{ .output = .{ .to_list = .{ .arena = arena } } };
+}
+
+pub const ignore: Diagnostics = .{ .output = .ignore };
 
 /// Used by the __has_warning builtin macro.
 pub fn warningExists(name: []const u8) bool {
@@ -582,13 +599,25 @@ fn addMessage(d: *Diagnostics, msg: Message) Compilation.Error!void {
 
     switch (d.output) {
         .ignore => {},
-        .to_writer => |terminal| {
-            var mode = terminal.mode;
-            if (d.color == false) mode = .no_color;
-            if (d.color == true and mode == .no_color) mode = .escape_codes;
-            msg.write(.{ .mode = mode, .writer = terminal.writer }, d.details) catch {
+        .to_writer => |*ctx| {
+            const mode = mode: {
+                if (d.color == false) break :mode .no_color;
+                if (d.color == true and ctx.mode == .no_color) break :mode .escape_codes;
+                break :mode ctx.mode;
+            };
+            const details = details: {
+                if (!d.details) break :details false;
+                const prev_location = ctx.prev_location orelse break :details true;
+                const location = msg.location orelse break :details true;
+                if (prev_location.line_no != location.line_no) break :details true;
+                if (prev_location.col != location.col) break :details true;
+                if (!mem.eql(u8, prev_location.path, location.path)) break :details true;
+                break :details false;
+            };
+            msg.write(.{ .mode = mode, .writer = ctx.writer }, details) catch {
                 return error.FatalError;
             };
+            ctx.prev_location = msg.location;
         },
         .to_list => |*list| {
             const arena = list.arena.allocator();
