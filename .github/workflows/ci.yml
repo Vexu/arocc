@@ -7,9 +7,9 @@ on:
       - tmp
   pull_request:
     paths:
-    - '**.zig'
-    - '**.c'
-    - '**.h'
+      - "**.zig"
+      - "**.c"
+      - "**.h"
 
 jobs:
   build:
@@ -23,8 +23,6 @@ jobs:
         with:
           submodules: true
       - uses: mlugg/setup-zig@v2
-        with:
-          version: master
 
       - name: Build
         run: zig build
