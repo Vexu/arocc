@@ -555,6 +555,7 @@ fn invalidTokenDiagnostic(tok_id: Token.Id) Diagnostic {
         .unterminated_string_literal => .unterminated_string_literal_warning,
         .empty_char_literal => .empty_char_literal_warning,
         .unterminated_char_literal => .unterminated_char_literal_warning,
+        .unterminated_comment => .unterminated_comment,
         else => unreachable,
     };
 }
@@ -2268,10 +2269,11 @@ fn nextBufToken(
             // FIXME these tokens may be retokenized and the diagnostics duplicated
             switch (raw_tok.id) {
                 .nl => pp.add_expansion_nl += 1,
-                .unterminated_string_literal, .unterminated_char_literal, .empty_char_literal => |tag| {
-                    try pp.err(raw_tok, invalidTokenDiagnostic(tag), .{});
-                },
-                .unterminated_comment => try pp.err(raw_tok, .unterminated_comment, .{}),
+                .unterminated_string_literal,
+                .unterminated_char_literal,
+                .empty_char_literal,
+                .unterminated_comment,
+                => |tag| try pp.err(raw_tok, invalidTokenDiagnostic(tag), .{}),
                 else => {
                     if (raw_tok.id.isMacroIdentifier() and pp.poisoned_identifiers.get(pp.tokSlice(raw_tok)) != null) {
                         try pp.err(raw_tok, .poisoned_identifier, .{});
@@ -3618,13 +3620,12 @@ fn findIncludeFilenameToken(
 
     const source_str = switch (first.id) {
         .string_literal, .macro_string => true,
-        .unterminated_string_literal, .unterminated_char_literal, .empty_char_literal => |tag| {
+        .unterminated_string_literal,
+        .unterminated_char_literal,
+        .empty_char_literal,
+        .unterminated_comment,
+        => |tag| {
             try pp.err(first, invalidTokenDiagnostic(tag), .{});
-            try pp.err(first, .expected_filename, .{});
-            return error.InvalidInclude;
-        },
-        .unterminated_comment => {
-            try pp.err(first, .unterminated_comment, .{});
             try pp.err(first, .expected_filename, .{});
             return error.InvalidInclude;
         },
@@ -3649,12 +3650,11 @@ fn findIncludeFilenameToken(
             switch (tok.id) {
                 .whitespace => tok.id = .macro_ws,
                 .nl => tok.id = .eof,
-                .unterminated_string_literal, .unterminated_char_literal, .empty_char_literal => |tag| {
-                    try pp.err(tok, invalidTokenDiagnostic(tag), .{});
-                },
-                .unterminated_comment => {
-                    try pp.err(tok, .unterminated_comment, .{});
-                },
+                .unterminated_string_literal,
+                .unterminated_char_literal,
+                .empty_char_literal,
+                .unterminated_comment,
+                => |tag| try pp.err(tok, invalidTokenDiagnostic(tag), .{}),
                 else => {
                     if (tok.id.isMacroIdentifier() and pp.poisoned_identifiers.get(pp.tokSlice(tok)) != null) {
                         try pp.err(tok, .poisoned_identifier, .{});
