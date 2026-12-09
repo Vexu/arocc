@@ -1039,9 +1039,12 @@ pub fn applyTypeAttrs(wip: *Wip, p: *Parser, qt: QualType) !QualType {
                 .riscv_vls_cc,
                 .vectorcall,
                 => try wip.applyCallingConvention(),
+                .ext_vector_type => {
+                    try wip.applyExtVectorType();
+                    attr.used_as_type_attr = true;
+                },
                 .address_space,
                 .arm_sve_vector_bits,
-                .ext_vector_type,
                 .matrix_type,
                 .noderef,
                 => {
@@ -1112,10 +1115,7 @@ fn applyVectorSize(wip: *Wip) !void {
         return error.ParsingFailed;
     }
     if (qt.get(comp, .bit_int)) |bit_int| {
-        if (bit_int.bits < 8) {
-            try wip.err(.bit_int_vec_too_small, .{});
-            return error.ParsingFailed;
-        } else if (!std.math.isPowerOfTwo(bit_int.bits)) {
+        if (!std.math.isPowerOfTwo(bit_int.bits)) {
             try wip.err(.bit_int_vec_not_pow2, .{});
             return error.ParsingFailed;
         }
@@ -1379,6 +1379,43 @@ fn applyNullability(wip: *Wip) !void {
             return;
         },
     }
+}
+
+fn applyExtVectorType(wip: *Wip) !void {
+    const qt = wip.current.qt;
+    if (qt.isInvalid()) return;
+    if (try wip.argCount(1)) return;
+
+    if (qt.isAuto()) {
+        try wip.err(.invalid_vec_elem_ty, .{qt});
+        return error.ParsingFailed;
+    }
+
+    const comp = wip.current.parser.comp;
+
+    const scalar_kind = qt.scalarKind(comp);
+    if (scalar_kind != .int and scalar_kind != .float) {
+        try wip.err(.invalid_vec_elem_ty, .{qt});
+        return error.ParsingFailed;
+    }
+    if (qt.get(comp, .bit_int)) |bit_int| {
+        if (!std.math.isPowerOfTwo(bit_int.bits)) {
+            try wip.err(.bit_int_vec_not_pow2, .{});
+            return error.ParsingFailed;
+        }
+    }
+
+    const elem_count = (try wip.arg(u32)) orelse return;
+    if (elem_count == 0) {
+        try wip.err(.invalid_ext_vector_type_size, .{});
+        return error.ParsingFailed;
+    }
+
+    wip.current.qt = try comp.type_store.put(comp.gpa, .{ .vector = .{
+        .elem = qt,
+        .len = elem_count,
+        .kind = .ext_vector_type,
+    } });
 }
 
 pub fn applyStmtAttrs(wip: *Wip, p: *Parser, stmt: Tree.Node.Index) !void {

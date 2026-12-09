@@ -44,6 +44,7 @@ const Repr = struct {
         vector,
         vector_neon,
         vector_neon_poly,
+        vector_ext_vector_type,
         @"struct",
         struct_incomplete,
         @"union",
@@ -394,6 +395,11 @@ pub const QualType = bitpack struct(u32) {
                 .elem = @bitCast(repr.data[0]),
                 .len = repr.data[1],
                 .kind = .neon_poly,
+            } },
+            .vector_ext_vector_type => .{ .vector = .{
+                .elem = @bitCast(repr.data[0]),
+                .len = repr.data[1],
+                .kind = .ext_vector_type,
             } },
             .@"struct", .@"union" => {
                 const layout_size = 5;
@@ -1518,6 +1524,7 @@ pub const QualType = bitpack struct(u32) {
                     },
                     .neon => try w.print("__attribute__((neon_vector_type({d}))) ", .{vector.len}),
                     .neon_poly => try w.print("__attribute__((neon_polyvector_type({d}))) ", .{vector.len}),
+                    .ext_vector_type => try w.print("__attribute__((ext_vector_type({d}))) ", .{vector.len}),
                 }
                 _ = try vector.elem.printPrologue(comp, desugar, w);
             },
@@ -1666,6 +1673,7 @@ pub const QualType = bitpack struct(u32) {
                     .generic => "vector",
                     .neon => "neon_vector",
                     .neon_poly => "neon_polyvector",
+                    .ext_vector_type => "ext_vector_type",
                 };
                 try w.print("{s}({d}, ", .{ kind, vector.len });
                 try vector.elem.dump(comp, w);
@@ -1951,6 +1959,7 @@ pub const Type = union(enum) {
             generic,
             neon,
             neon_poly,
+            ext_vector_type,
         };
 
         pub fn eql(a: Vector, b: Vector, comp: *const Compilation, check_kind: bool) bool {
@@ -2321,6 +2330,7 @@ pub fn set(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type, index: usize) !void
                 .generic => .vector,
                 .neon => .vector_neon,
                 .neon_poly => .vector_neon_poly,
+                .ext_vector_type => .vector_ext_vector_type,
             };
             repr.data[0] = @bitCast(vector.elem);
             repr.data[1] = vector.len;
