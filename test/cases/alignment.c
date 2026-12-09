@@ -72,6 +72,8 @@ void register_var(void) {
     register _Alignas(8) int a;
 }
 
+long double long_double_array_aligned[2] = {0.0, 0.0};
+
 /** manifest:
 syntax
 args = -Wno-implicit-int
