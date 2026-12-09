@@ -3053,6 +3053,14 @@ pub const Builder = struct {
                 .complex_long_double => "_Complex long double",
                 .complex_float128 => "_Complex __float128",
 
+                .bit_int,
+                .sbit_int,
+                .ubit_int,
+                .complex_bit_int,
+                .complex_sbit_int,
+                .complex_ubit_int,
+                => "_BitInt",
+
                 else => null,
             };
         }
