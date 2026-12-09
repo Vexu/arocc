@@ -2,9 +2,9 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 pub fn main(init: std.process.Init.Minimal) !void {
-    var debug_allocator: std.heap.DebugAllocator(.{ .stack_trace_frames = 0 }) = .{};
-    defer _ = debug_allocator.deinit();
-    const gpa = debug_allocator.allocator();
+    var safe_allocator = std.heap.SafeAllocator.init(std.heap.page_allocator, .{ .stack_trace_frames = 0 });
+    defer _ = safe_allocator.deinit();
+    const gpa = safe_allocator.allocator();
 
     var arena_allocator = std.heap.ArenaAllocator.init(gpa);
     defer arena_allocator.deinit();
@@ -87,7 +87,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     // As a sanity check, confirm that the minimal perfect hashing doesn't
     // have any collisions
     {
-        var index_set: std.AutoHashMap(usize, void) = .empty;
+        var index_set: std.hash_map.Auto(usize, void) = .empty;
         defer index_set.deinit(arena);
 
         for (values.keys()) |name| {
