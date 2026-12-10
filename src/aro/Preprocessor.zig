@@ -2238,9 +2238,27 @@ fn expandVaOpt(
         .line = raw.line,
         .splice_locs = source.splice_locs,
     };
+    var need_ws = false;
+    var has_tokens = false;
+
     while (tokenizer.index < raw.end) {
         const tok = tokenizer.next();
+        switch (tok.id) {
+            .whitespace => {
+                need_ws = has_tokens;
+                continue;
+            },
+            .comment => {
+                if (!pp.comp.langopts.preserve_comments_in_macros) continue;
+            },
+            else => {},
+        }
+        if (need_ws) {
+            need_ws = false;
+            try buf.append(pp.comp.gpa, .{ .id = .macro_ws, .loc = .{ .id = .generated } });
+        }
         try buf.append(pp.comp.gpa, tokFromRaw(tok));
+        has_tokens = true;
     }
 }
 
