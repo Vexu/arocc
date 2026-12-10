@@ -842,6 +842,9 @@ pub const Token = struct {
                 .empty_char_literal,
                 => "a character literal",
                 .pp_num, .embed_byte => "a number",
+                .comment => "a comment",
+                .whitespace => "whitespace",
+                .unterminated_comment => "a unterminated comment",
                 else => id.lexeme().?,
             };
         }
