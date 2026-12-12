@@ -1,4 +1,5 @@
 pub const std = @import("std");
+const Allocator = std.mem.Allocator;
 
 const Attribute = @import("Attribute.zig");
 const Compilation = @import("Compilation.zig");
@@ -846,7 +847,7 @@ pub const QualType = bitpack struct(u32) {
 
     /// Make real int type unsigned.
     /// Discards attributes.
-    pub fn makeIntUnsigned(qt: QualType, comp: *Compilation) !QualType {
+    pub fn makeIntUnsigned(qt: QualType, comp: *Compilation) Allocator.Error!QualType {
         switch (qt.base(comp).type) {
             .int => |kind| switch (kind) {
                 .char => return .uchar,
@@ -882,7 +883,7 @@ pub const QualType = bitpack struct(u32) {
         };
     }
 
-    pub fn toComplex(qt: QualType, comp: *Compilation) !QualType {
+    pub fn toComplex(qt: QualType, comp: *Compilation) Allocator.Error!QualType {
         if (std.debug.runtime_safety) {
             switch (qt.base(comp).type) {
                 .complex => unreachable,
@@ -894,7 +895,7 @@ pub const QualType = bitpack struct(u32) {
         return comp.type_store.put(comp.gpa, .{ .complex = qt });
     }
 
-    pub fn decay(qt: QualType, comp: *Compilation) !QualType {
+    pub fn decay(qt: QualType, comp: *Compilation) Allocator.Error!QualType {
         if (qt.isInvalid()) return .invalid;
         switch (qt.base(comp).type) {
             .array => |array_ty| {
@@ -2112,7 +2113,7 @@ intptr: QualType = .invalid,
 int16: QualType = .invalid,
 int64: QualType = .invalid,
 
-pub fn deinit(ts: *TypeStore, gpa: std.mem.Allocator) void {
+pub fn deinit(ts: *TypeStore, gpa: Allocator) void {
     ts.types.deinit(gpa);
     ts.extra.deinit(gpa);
     ts.anon_name_arena.promote(gpa).deinit();
@@ -2120,11 +2121,11 @@ pub fn deinit(ts: *TypeStore, gpa: std.mem.Allocator) void {
     ts.* = undefined;
 }
 
-pub fn put(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type) !QualType {
+pub fn put(ts: *TypeStore, gpa: Allocator, ty: Type) Allocator.Error!QualType {
     return .{ ._index = try ts.putExtra(gpa, ty) };
 }
 
-pub fn putExtra(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type) !Index {
+pub fn putExtra(ts: *TypeStore, gpa: Allocator, ty: Type) Allocator.Error!Index {
     switch (ty) {
         .void => return .void,
         .bool => return .bool,
@@ -2197,7 +2198,7 @@ pub fn setFuncReturnType(ts: *TypeStore, func_qt: QualType, return_qt: QualType)
     ts.types.set(index, repr);
 }
 
-pub fn set(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type, index: usize) !void {
+pub fn set(ts: *TypeStore, gpa: Allocator, ty: Type, index: usize) Allocator.Error!void {
     var repr: Repr = undefined;
     switch (ty) {
         .void => unreachable,
@@ -2431,7 +2432,7 @@ pub fn set(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type, index: usize) !void
     ts.types.set(index, repr);
 }
 
-pub fn initNamedTypes(ts: *TypeStore, comp: *Compilation) !void {
+pub fn initNamedTypes(ts: *TypeStore, comp: *Compilation) Allocator.Error!void {
     const os = comp.target.os.tag;
     const arch = comp.target.cpu.arch;
     ts.wchar = switch (os) {
@@ -3251,7 +3252,7 @@ pub const Builder = struct {
         return b.finishQuals(qt);
     }
 
-    pub fn finishQuals(b: Builder, qt: QualType) !QualType {
+    pub fn finishQuals(b: Builder, qt: QualType) Parser.Error!QualType {
         if (qt.isInvalid()) return .invalid;
         const gpa = b.parser.comp.gpa;
         var result_qt = qt;
@@ -3346,7 +3347,7 @@ pub const Builder = struct {
         b.type = .{ .other = new };
     }
 
-    pub fn combineAtomic(b: *Builder, base_qt: QualType, source_tok: TokenIndex) !void {
+    pub fn combineAtomic(b: *Builder, base_qt: QualType, source_tok: TokenIndex) Parser.Error!void {
         if (b.atomic_type != null) return b.parser.err(source_tok, .cannot_combine_spec, .{"_Atomic"});
         if (b.typedef) return b.parser.err(source_tok, .cannot_combine_spec, .{"type-name"});
         if (b.typeof) return b.parser.err(source_tok, .cannot_combine_spec, .{"typeof"});
@@ -3372,7 +3373,7 @@ pub const Builder = struct {
         return true;
     }
 
-    pub fn combine(b: *Builder, new: Builder.Specifier, source_tok: TokenIndex) !void {
+    pub fn combine(b: *Builder, new: Builder.Specifier, source_tok: TokenIndex) Parser.Error!void {
         if (b.typeof) {
             return b.parser.err(source_tok, .cannot_combine_with_typeof, .{@tagName(new)});
         }

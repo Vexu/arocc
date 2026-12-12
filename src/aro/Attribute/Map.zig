@@ -65,7 +65,7 @@ pub fn deinit(map: *Map, gpa: mem.Allocator) void {
     map.* = undefined;
 }
 
-pub fn put(map: *Map, gpa: mem.Allocator, attribute: Attribute) !Ref {
+pub fn put(map: *Map, gpa: mem.Allocator, attribute: Attribute) mem.Allocator.Error!Ref {
     var repr: Repr = .{
         .tag = undefined,
         .data = attribute.tok,

@@ -21,7 +21,7 @@ pragma: Pragma = .{
 pragma_once: std.AutoHashMapUnmanaged(Source.Id, void) = .empty,
 preprocess_count: u32 = 0,
 
-pub fn init(allocator: mem.Allocator) !*Pragma {
+pub fn init(allocator: mem.Allocator) mem.Allocator.Error!*Pragma {
     var once = try allocator.create(Once);
     once.* = .{};
     return &once.pragma;

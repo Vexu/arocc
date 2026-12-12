@@ -10,7 +10,7 @@ const Darwin = @This();
 sdk: Sdk,
 sdk_path: ?[]const u8 = null,
 
-pub fn defineSystemIncludes(self: *Darwin, tc: *Toolchain, includes: *std.ArrayList(Compilation.Include)) !void {
+pub fn defineSystemIncludes(self: *Darwin, tc: *Toolchain, includes: *std.ArrayList(Compilation.Include)) Compilation.Error!void {
     if (tc.opts.nostdinc) return;
 
     if (!tc.opts.nostdlibinc) {

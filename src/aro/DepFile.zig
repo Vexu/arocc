@@ -14,11 +14,11 @@ pub fn deinit(d: *DepFile, gpa: Allocator) void {
     d.* = undefined;
 }
 
-pub fn addDependency(d: *DepFile, gpa: Allocator, path: []const u8) !void {
+pub fn addDependency(d: *DepFile, gpa: Allocator, path: []const u8) Allocator.Error!void {
     try d.deps.put(gpa, path, {});
 }
 
-pub fn addDependencyDupe(d: *DepFile, gpa: Allocator, arena: Allocator, path: []const u8) !void {
+pub fn addDependencyDupe(d: *DepFile, gpa: Allocator, arena: Allocator, path: []const u8) Allocator.Error!void {
     const gop = try d.deps.getOrPut(gpa, path);
     if (gop.found_existing) return;
     gop.key_ptr.* = try arena.dupe(u8, path);

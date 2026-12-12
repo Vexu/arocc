@@ -60,7 +60,7 @@ parserHandler: ?*const fn (*Pragma, *Parser, start_idx: TokenIndex) Compilation.
 /// By default, all tokens are expanded; use this to override that behavior.
 shouldExpandTokenAtIndexHandler: ?*const fn (*const Pragma, i: TokenIndex) bool = null,
 
-pub fn pasteTokens(pp: *Preprocessor, start_idx: TokenIndex) ![]const u8 {
+pub fn pasteTokens(pp: *Preprocessor, start_idx: TokenIndex) (std.mem.Allocator.Error || error{ExpectedStringLiteral})![]const u8 {
     if (pp.tokens.get(start_idx).id == .nl) return error.ExpectedStringLiteral;
 
     const char_top = pp.char_buf.items.len;

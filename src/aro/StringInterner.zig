@@ -27,7 +27,7 @@ pub fn deinit(si: *StringInterner, allocator: mem.Allocator) void {
 }
 
 /// Intern externally owned string.
-pub fn intern(si: *StringInterner, allocator: mem.Allocator, str: []const u8) !StringId {
+pub fn intern(si: *StringInterner, allocator: mem.Allocator, str: []const u8) mem.Allocator.Error!StringId {
     if (str.len == 0) return .empty;
 
     const gop = try si.table.getOrPut(allocator, str);

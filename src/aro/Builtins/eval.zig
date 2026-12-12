@@ -25,7 +25,7 @@ fn makeNan(comptime T: type, str: []const u8) T {
     return @bitCast(@as(UnsignedSameSize, bits) | @as(UnsignedSameSize, @bitCast(std.math.nan(T))));
 }
 
-pub fn eval(expanded: Builtins.Expanded, p: *Parser, args: []const Tree.Node.Index) !Value {
+pub fn eval(expanded: Builtins.Expanded, p: *Parser, args: []const Tree.Node.Index) std.mem.Allocator.Error!Value {
     if (!expanded.attributes.const_evaluable) return .{};
     switch (expanded.tag) {
         .common => |tag| switch (tag) {

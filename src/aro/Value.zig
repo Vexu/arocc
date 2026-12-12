@@ -1,4 +1,5 @@
 const std = @import("std");
+const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 const BigIntConst = std.math.big.int.Const;
 const BigIntMutable = std.math.big.int.Mutable;
@@ -19,12 +20,12 @@ pub const zero = Value{ .opt_ref = .zero };
 pub const one = Value{ .opt_ref = .one };
 pub const @"null" = Value{ .opt_ref = .null };
 
-pub fn intern(comp: *Compilation, k: Interner.Key) !Value {
+pub fn intern(comp: *Compilation, k: Interner.Key) Allocator.Error!Value {
     const r = try comp.interner.put(comp.gpa, k);
     return .{ .opt_ref = @fromBackingInt(@backingInt(r)) };
 }
 
-pub fn int(i: anytype, comp: *Compilation) !Value {
+pub fn int(i: anytype, comp: *Compilation) Allocator.Error!Value {
     const info = @typeInfo(@TypeOf(i));
     if (info == .comptime_int or info.int.signedness == .unsigned) {
         return intern(comp, .{ .int = .{ .u64 = i } });
@@ -33,7 +34,7 @@ pub fn int(i: anytype, comp: *Compilation) !Value {
     }
 }
 
-pub fn pointer(r: Interner.Key.Pointer, comp: *Compilation) !Value {
+pub fn pointer(r: Interner.Key.Pointer, comp: *Compilation) Allocator.Error!Value {
     return intern(comp, .{ .pointer = r });
 }
 
@@ -154,7 +155,7 @@ pub const FloatToIntChangeKind = enum {
 
 /// Converts the stored value from a float to an integer.
 /// `.none` value remains unchanged.
-pub fn floatToInt(v: *Value, dest_ty: QualType, comp: *Compilation) !FloatToIntChangeKind {
+pub fn floatToInt(v: *Value, dest_ty: QualType, comp: *Compilation) Allocator.Error!FloatToIntChangeKind {
     if (v.opt_ref == .none) return .none;
 
     const float_val = v.toFloat(f128, comp);
@@ -202,7 +203,7 @@ pub fn floatToInt(v: *Value, dest_ty: QualType, comp: *Compilation) !FloatToIntC
 
 /// Converts the stored value from an integer to a float.
 /// `.none` value remains unchanged.
-pub fn intToFloat(v: *Value, dest_ty: QualType, comp: *Compilation) !void {
+pub fn intToFloat(v: *Value, dest_ty: QualType, comp: *Compilation) Allocator.Error!void {
     if (v.opt_ref == .none) return;
 
     if (dest_ty.is(comp, .complex)) {
@@ -256,7 +257,7 @@ pub const IntCastChangeKind = enum {
 
 /// Truncates or extends bits based on type.
 /// `.none` value remains unchanged.
-pub fn intCast(v: *Value, dest_ty: QualType, comp: *Compilation) !IntCastChangeKind {
+pub fn intCast(v: *Value, dest_ty: QualType, comp: *Compilation) Allocator.Error!IntCastChangeKind {
     if (v.opt_ref == .none) return .none;
     const key = comp.interner.get(v.ref());
     if (key == .pointer or key == .bytes) return .none;
@@ -294,7 +295,7 @@ pub fn intCast(v: *Value, dest_ty: QualType, comp: *Compilation) !IntCastChangeK
 }
 
 /// Casts an integer to `dest_ty` and back to `src_ty`, possibly changing it.
-pub fn roundTrip(v: *Value, src_ty: QualType, dest_ty: QualType, comp: *Compilation) !enum { changed, unchanged } {
+pub fn roundTrip(v: *Value, src_ty: QualType, dest_ty: QualType, comp: *Compilation) Allocator.Error!enum { changed, unchanged } {
     const original = v.*;
     _ = try v.intCast(dest_ty, comp);
     _ = try v.intCast(src_ty, comp);
@@ -304,7 +305,7 @@ pub fn roundTrip(v: *Value, src_ty: QualType, dest_ty: QualType, comp: *Compilat
 
 /// Converts the stored value to a float of the specified type
 /// `.none` value remains unchanged.
-pub fn floatCast(v: *Value, dest_ty: QualType, comp: *Compilation) !void {
+pub fn floatCast(v: *Value, dest_ty: QualType, comp: *Compilation) Allocator.Error!void {
     if (v.opt_ref == .none) return;
     if (dest_ty.get(comp, .complex)) |scalar_qt| {
         const cf: Interner.Key.Complex = switch (scalar_qt.bitSizeof(comp)) {
@@ -356,7 +357,7 @@ pub fn toFloat(v: Value, comptime T: type, comp: *const Compilation) T {
     };
 }
 
-pub fn realPart(v: Value, comp: *Compilation) !Value {
+pub fn realPart(v: Value, comp: *Compilation) Allocator.Error!Value {
     if (v.opt_ref == .none) return v;
     return switch (comp.interner.get(v.ref())) {
         .int, .float => v,
@@ -371,7 +372,7 @@ pub fn realPart(v: Value, comp: *Compilation) !Value {
     };
 }
 
-pub fn imaginaryPart(v: Value, comp: *Compilation) !Value {
+pub fn imaginaryPart(v: Value, comp: *Compilation) Allocator.Error!Value {
     if (v.opt_ref == .none) return v;
     return switch (comp.interner.get(v.ref())) {
         .int, .float => Value.zero,
@@ -536,7 +537,7 @@ fn complexAddSub(lhs: Value, rhs: Value, comptime T: type, op: ComplexOp, comp: 
     };
 }
 
-pub fn add(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) !bool {
+pub fn add(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) Allocator.Error!bool {
     const scalar_kind = qt.scalarKind(comp);
     if (scalar_kind.isFloat()) {
         if (scalar_kind == .complex_float) {
@@ -601,16 +602,16 @@ pub fn add(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation
     return overflowed;
 }
 
-pub fn negate(res: *Value, val: Value, qt: QualType, comp: *Compilation) !bool {
+pub fn negate(res: *Value, val: Value, qt: QualType, comp: *Compilation) Allocator.Error!bool {
     return res.sub(zero, val, qt, undefined, comp);
 }
 
-pub fn decrement(res: *Value, val: Value, qt: QualType, comp: *Compilation) !bool {
+pub fn decrement(res: *Value, val: Value, qt: QualType, comp: *Compilation) Allocator.Error!bool {
     return res.sub(val, one, qt, undefined, comp);
 }
 
 /// elem_size is only used when subtracting two pointers, so we can scale the result by the size of the element type
-pub fn sub(res: *Value, lhs: Value, rhs: Value, qt: QualType, elem_size: u64, comp: *Compilation) !bool {
+pub fn sub(res: *Value, lhs: Value, rhs: Value, qt: QualType, elem_size: u64, comp: *Compilation) Allocator.Error!bool {
     const scalar_kind = qt.scalarKind(comp);
     if (scalar_kind.isFloat()) {
         if (scalar_kind == .complex_float) {
@@ -685,7 +686,7 @@ pub fn sub(res: *Value, lhs: Value, rhs: Value, qt: QualType, elem_size: u64, co
     return overflowed;
 }
 
-pub fn mul(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) !bool {
+pub fn mul(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) Allocator.Error!bool {
     const scalar_kind = qt.scalarKind(comp);
     if (scalar_kind.isFloat()) {
         if (scalar_kind == .complex_float) {
@@ -743,7 +744,7 @@ pub fn mul(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation
 }
 
 /// caller guarantees rhs != 0
-pub fn div(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) !bool {
+pub fn div(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) Allocator.Error!bool {
     const scalar_kind = qt.scalarKind(comp);
     if (scalar_kind.isFloat()) {
         if (scalar_kind == .complex_float) {
@@ -804,7 +805,7 @@ pub fn div(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation
 
 /// caller guarantees rhs != 0
 /// caller guarantees lhs != std.math.minInt(T) OR rhs != -1
-pub fn rem(lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) !Value {
+pub fn rem(lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) Allocator.Error!Value {
     var lhs_space: BigIntSpace = undefined;
     var rhs_space: BigIntSpace = undefined;
     const lhs_bigint = lhs.toBigInt(&lhs_space, comp);
@@ -851,7 +852,7 @@ pub fn rem(lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) !Value {
     return intern(comp, .{ .int = .{ .big_int = result_r.toConst() } });
 }
 
-pub fn bitOr(lhs: Value, rhs: Value, comp: *Compilation) !Value {
+pub fn bitOr(lhs: Value, rhs: Value, comp: *Compilation) Allocator.Error!Value {
     var lhs_space: BigIntSpace = undefined;
     var rhs_space: BigIntSpace = undefined;
     const lhs_bigint = lhs.toBigInt(&lhs_space, comp);
@@ -868,7 +869,7 @@ pub fn bitOr(lhs: Value, rhs: Value, comp: *Compilation) !Value {
     return intern(comp, .{ .int = .{ .big_int = result_bigint.toConst() } });
 }
 
-pub fn bitXor(lhs: Value, rhs: Value, comp: *Compilation) !Value {
+pub fn bitXor(lhs: Value, rhs: Value, comp: *Compilation) Allocator.Error!Value {
     var lhs_space: BigIntSpace = undefined;
     var rhs_space: BigIntSpace = undefined;
     const lhs_bigint = lhs.toBigInt(&lhs_space, comp);
@@ -886,7 +887,7 @@ pub fn bitXor(lhs: Value, rhs: Value, comp: *Compilation) !Value {
     return intern(comp, .{ .int = .{ .big_int = result_bigint.toConst() } });
 }
 
-pub fn bitAnd(lhs: Value, rhs: Value, comp: *Compilation) !Value {
+pub fn bitAnd(lhs: Value, rhs: Value, comp: *Compilation) Allocator.Error!Value {
     var lhs_space: BigIntSpace = undefined;
     var rhs_space: BigIntSpace = undefined;
     const lhs_bigint = lhs.toBigInt(&lhs_space, comp);
@@ -909,7 +910,7 @@ pub fn bitAnd(lhs: Value, rhs: Value, comp: *Compilation) !Value {
     return intern(comp, .{ .int = .{ .big_int = result_bigint.toConst() } });
 }
 
-pub fn bitNot(val: Value, qt: QualType, comp: *Compilation) !Value {
+pub fn bitNot(val: Value, qt: QualType, comp: *Compilation) Allocator.Error!Value {
     const bits: usize = @intCast(qt.bitSizeof(comp));
     var val_space: Value.BigIntSpace = undefined;
     const val_bigint = val.toBigInt(&val_space, comp);
@@ -925,7 +926,7 @@ pub fn bitNot(val: Value, qt: QualType, comp: *Compilation) !Value {
     return intern(comp, .{ .int = .{ .big_int = result_bigint.toConst() } });
 }
 
-pub fn shl(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) !bool {
+pub fn shl(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) Allocator.Error!bool {
     var lhs_space: Value.BigIntSpace = undefined;
     const lhs_bigint = lhs.toBigInt(&lhs_space, comp);
     const shift = rhs.toInt(usize, comp) orelse std.math.maxInt(usize);
@@ -957,7 +958,7 @@ pub fn shl(res: *Value, lhs: Value, rhs: Value, qt: QualType, comp: *Compilation
     return overflowed;
 }
 
-pub fn shr(lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) !Value {
+pub fn shr(lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) Allocator.Error!Value {
     var lhs_space: Value.BigIntSpace = undefined;
     const lhs_bigint = lhs.toBigInt(&lhs_space, comp);
     const shift = rhs.toInt(usize, comp) orelse return zero;
@@ -985,7 +986,7 @@ pub fn shr(lhs: Value, rhs: Value, qt: QualType, comp: *Compilation) !Value {
     return intern(comp, .{ .int = .{ .big_int = result_bigint.toConst() } });
 }
 
-pub fn complexConj(val: Value, qt: QualType, comp: *Compilation) !Value {
+pub fn complexConj(val: Value, qt: QualType, comp: *Compilation) Allocator.Error!Value {
     const cf: Interner.Key.Complex = switch (qt.childType(comp).bitSizeof(comp)) {
         16 => .{ .cf16 = .{ val.toFloat(f16, comp), -val.imag(f16, comp) } },
         32 => .{ .cf32 = .{ val.toFloat(f32, comp), -val.imag(f32, comp) } },
@@ -1081,15 +1082,15 @@ fn twosCompIntLimit(limit: std.math.big.int.TwosCompIntLimit, qt: QualType, comp
     return Value.intern(comp, .{ .int = .{ .big_int = result_bigint.toConst() } });
 }
 
-pub fn minInt(qt: QualType, comp: *Compilation) !Value {
+pub fn minInt(qt: QualType, comp: *Compilation) Allocator.Error!Value {
     return twosCompIntLimit(.min, qt, comp);
 }
 
-pub fn maxInt(qt: QualType, comp: *Compilation) !Value {
+pub fn maxInt(qt: QualType, comp: *Compilation) Allocator.Error!Value {
     return twosCompIntLimit(.max, qt, comp);
 }
 
-pub fn elem(arr: Value, index: Value, comp: *Compilation) !Value {
+pub fn elem(arr: Value, index: Value, comp: *Compilation) Allocator.Error!Value {
     const index_int = index.toInt(u32, comp) orelse return .{};
     if (arr.opt_ref == .none) return .{};
     switch (comp.interner.get(arr.ref())) {

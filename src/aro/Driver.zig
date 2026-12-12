@@ -1378,7 +1378,7 @@ fn getOutFileName(d: *Driver, source: Source, buf: *[std.fs.max_name_bytes]u8) !
 
 fn invokeAssembler(d: *Driver, tc: *Toolchain, input_path: []const u8, output_path: []const u8) !void {
     var assembler_path_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const assembler_path = try tc.getAssemblerPath(&assembler_path_buf);
+    const assembler_path = tc.getAssemblerPath(&assembler_path_buf);
     const argv = [_][]const u8{ assembler_path, input_path, "-o", output_path };
 
     var child = std.process.spawn(d.comp.io, .{

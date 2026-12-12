@@ -20,7 +20,7 @@ pragma: Pragma = .{
 // A `null` value means no packing, or natural alignment.
 stack: std.ArrayList(struct { label: []const u8, val: ?u8 }) = .empty,
 
-pub fn init(allocator: mem.Allocator) !*Pragma {
+pub fn init(allocator: mem.Allocator) mem.Allocator.Error!*Pragma {
     var pack = try allocator.create(Pack);
     pack.* = .{};
     return &pack.pragma;

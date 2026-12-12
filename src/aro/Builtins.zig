@@ -1,4 +1,6 @@
 const std = @import("std");
+const mem = std.mem;
+const Allocator = mem.Allocator;
 
 const Compilation = @import("Compilation.zig");
 const LangOpts = @import("LangOpts.zig");
@@ -79,7 +81,7 @@ const Builtins = @This();
 
 _name_to_type_map: std.StringHashMapUnmanaged(Expanded) = .{},
 
-pub fn deinit(b: *Builtins, gpa: std.mem.Allocator) void {
+pub fn deinit(b: *Builtins, gpa: Allocator) void {
     b._name_to_type_map.deinit(gpa);
 }
 
@@ -306,7 +308,7 @@ pub fn lookup(b: *const Builtins, name: []const u8) Expanded {
     return b._name_to_type_map.get(name).?;
 }
 
-pub fn getOrCreate(b: *Builtins, comp: *Compilation, name: []const u8) !?Expanded {
+pub fn getOrCreate(b: *Builtins, comp: *Compilation, name: []const u8) Allocator.Error!?Expanded {
     if (b._name_to_type_map.get(name)) |expanded| return expanded;
 
     const builtin = fromName(comp, name) orelse return null;
@@ -394,15 +396,15 @@ test "all builtins" {
                 while (it.next()) |_| {}
             }
             if (@hasField(@TypeOf(builtin), "features")) {
-                const corrected_name = comptime if (std.mem.eql(u8, list_name, "x86_64")) "x86" else if (std.mem.eql(u8, list_name, "neon") or std.mem.eql(u8, list_name, "aarch64_neon")) "aarch64" else list_name;
+                const corrected_name = comptime if (mem.eql(u8, list_name, "x86_64")) "x86" else if (mem.eql(u8, list_name, "neon") or mem.eql(u8, list_name, "aarch64_neon")) "aarch64" else list_name;
                 const features = &@field(std.Target, corrected_name).all_features;
 
                 const feature_string = builtin.features orelse continue;
-                var it = std.mem.tokenizeAny(u8, std.mem.span(feature_string), "()|,");
+                var it = mem.tokenizeAny(u8, mem.span(feature_string), "()|,");
 
                 outer: while (it.next()) |feature| {
                     for (features) |valid_feature| {
-                        if (std.mem.eql(u8, feature, valid_feature.name)) continue :outer;
+                        if (mem.eql(u8, feature, valid_feature.name)) continue :outer;
                     }
                     std.debug.panic("unknown feature {s} on {t}\n", .{ feature, @as(list.Tag, @fromBackingInt(@intCast(index))) });
                 }

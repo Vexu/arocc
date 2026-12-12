@@ -16,6 +16,9 @@ implicit typedef: 'struct __NSConstantString_tag'
 implicit typedef: 'long double'
  name: __float80
 
+typedef: '*float'
+ name: invalid1
+
 typedef: 'float'
  name: invalid2
 
@@ -56,6 +59,9 @@ function: 'fn () void'
             int_literal: 'int' (value: 2)
 
     implicit return_stmt: 'void'
+
+typedef: 'signed _BitInt(11)'
+ name: invalid4
 
 function: 'fn (vec: f2v: vector(2, float), index: int) float'
  name: subscript
@@ -177,6 +183,9 @@ function: 'fn (a: f2v: vector(2, float), b: i2v: vector(2, int), c: i3v: vector(
       int_literal: 'long' (value: 1)
 
     implicit return_stmt: 'void'
+
+typedef: '_Bool'
+ name: invalid5
 
 typedef: 'vector(8, char)'
  name: vec_a

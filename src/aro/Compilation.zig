@@ -90,7 +90,7 @@ pub const Environment = struct {
         return env;
     }
 
-    pub fn sourceEpoch(self: *const Environment, io: Io) !SourceEpoch {
+    pub fn sourceEpoch(self: *const Environment, io: Io) error{InvalidEpoch}!SourceEpoch {
         const max_timestamp = 253402300799; // Dec 31 9999 23:59:59
 
         if (self.source_date_epoch) |epoch| {
@@ -201,7 +201,7 @@ pub const InitOptions = struct {
 
 /// Initialize Compilation with default environment,
 /// pragma handlers and emulation mode set to target.
-pub fn init(options: InitOptions) !Compilation {
+pub fn init(options: InitOptions) Allocator.Error!Compilation {
     var comp: Compilation = .{
         .gpa = options.gpa,
         .arena = options.arena,
@@ -247,7 +247,7 @@ pub fn deinit(comp: *Compilation) void {
     comp.* = undefined;
 }
 
-pub fn internString(comp: *Compilation, str: []const u8) !StringInterner.StringId {
+pub fn internString(comp: *Compilation, str: []const u8) Allocator.Error!StringInterner.StringId {
     return comp.string_interner.intern(comp.gpa, str);
 }
 
@@ -2059,7 +2059,7 @@ pub fn getSource(comp: *const Compilation, id: Source.Id) Source {
 /// or line-ending changes happen.
 /// caller retains ownership of `path`
 /// To add a file's contents given its path, see addSourceFromPath
-pub fn addSourceFromOwnedBuffer(comp: *Compilation, path: []const u8, buf: [:0]u8, kind: Source.Kind) !Source {
+pub fn addSourceFromOwnedBuffer(comp: *Compilation, path: []const u8, buf: [:0]u8, kind: Source.Kind) Error!Source {
     assert(buf.len <= std.math.maxInt(u32));
     try comp.sources.ensureUnusedCapacity(comp.gpa, 1);
 
@@ -2247,7 +2247,7 @@ pub fn addSourceFromBuffer(comp: *Compilation, path: []const u8, buf: []const u8
 }
 
 /// Caller retains ownership of `path`.
-pub fn addSourceFromPath(comp: *Compilation, path: []const u8) !Source {
+pub fn addSourceFromPath(comp: *Compilation, path: []const u8) (AddSourceError || std.Io.File.Reader.Error || std.Io.File.OpenError)!Source {
     return comp.addSourceFromPathExtra(path, .user);
 }
 
@@ -2264,13 +2264,13 @@ fn addSourceFromPathExtra(comp: *Compilation, path: []const u8, kind: Source.Kin
     return comp.addSourceFromFile(file, path, kind);
 }
 
-pub fn addSourceFromFile(comp: *Compilation, file: std.Io.File, path: []const u8, kind: Source.Kind) !Source {
+pub fn addSourceFromFile(comp: *Compilation, file: std.Io.File, path: []const u8, kind: Source.Kind) (AddSourceError || std.Io.File.Reader.Error)!Source {
     const contents = try comp.getFileContents(file, .unlimited);
     errdefer comp.gpa.free(contents);
     return comp.addSourceFromOwnedBuffer(path, contents, kind);
 }
 
-pub fn addSourceAlias(comp: *Compilation, source: Source.Id, new_path: []const u8, new_kind: Source.Kind) !Source.Id {
+pub fn addSourceAlias(comp: *Compilation, source: Source.Id, new_path: []const u8, new_kind: Source.Kind) Allocator.Error!Source.Id {
     var aliased_source = comp.getSource(source);
     aliased_source.path = new_path;
     aliased_source.id = .{ .index = @fromBackingInt(@intCast(comp.source_aliases.items.len)), .alias = true };
@@ -2280,7 +2280,7 @@ pub fn addSourceAlias(comp: *Compilation, source: Source.Id, new_path: []const u
 }
 
 // Sort and deduplicate a list of includes into a search path.
-pub fn initSearchPath(comp: *Compilation, includes: []const Include, verbose: bool) !void {
+pub fn initSearchPath(comp: *Compilation, includes: []const Include, verbose: bool) Allocator.Error!void {
     comp.search_path.clearRetainingCapacity();
 
     for (includes) |include| {
@@ -2668,7 +2668,7 @@ pub fn findEmbed(
     include_type: IncludeType,
     limit: Io.Limit,
     opt_dep_file: ?*DepFile,
-) !?[:0]u8 {
+) Allocator.Error!?[:0]u8 {
     if (std.fs.path.isAbsolute(filename)) {
         if (comp.getPathContents(filename, limit)) |some| {
             errdefer comp.gpa.free(some);
@@ -2725,7 +2725,7 @@ pub fn findInclude(
     include_type: IncludeType,
     /// include vs include_next
     which: WhichInclude,
-) Compilation.Error!?Source {
+) Error!?Source {
     const includer_source = comp.getSource(includer_token.source);
     const found = try FindInclude.run(comp, filename, includer_source, include_type, switch (which) {
         .next => .{ .only_search_after_dir = includer_source.path },

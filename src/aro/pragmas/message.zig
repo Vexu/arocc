@@ -16,7 +16,7 @@ pragma: Pragma = .{
     .preprocessorHandler = preprocessorHandler,
 },
 
-pub fn init(allocator: mem.Allocator) !*Pragma {
+pub fn init(allocator: mem.Allocator) mem.Allocator.Error!*Pragma {
     var once = try allocator.create(Message);
     once.* = .{};
     return &once.pragma;

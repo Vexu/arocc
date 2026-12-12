@@ -321,7 +321,7 @@ pub const Parser = struct {
         suffix: Suffix,
     };
 
-    pub fn parse(p: *Parser) !Result {
+    pub fn parse(p: *Parser) (Compilation.Error || error{ParsingFailed})!Result {
         const buf = p.literal;
         const allow_fixed_size_int_suffixes = p.comp.langopts.allowFixedSizedIntSuffixes();
         const prefix = Prefix.fromString(buf, allow_fixed_size_int_suffixes);

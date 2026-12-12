@@ -1,15 +1,16 @@
 const std = @import("std");
-const mem = std.mem;
-const path = std.Io.Dir.path;
-const Allocator = mem.Allocator;
 const assert = std.debug.assert;
+const mem = std.mem;
+const Allocator = mem.Allocator;
+const Io = std.Io;
+const path = Io.Dir.path;
 
 const Attribute = @import("Attribute.zig");
 const Builtins = @import("Builtins.zig");
 const Compilation = @import("Compilation.zig");
 const Error = Compilation.Error;
-const Diagnostics = @import("Diagnostics.zig");
 const DepFile = @import("DepFile.zig");
+const Diagnostics = @import("Diagnostics.zig");
 const features = @import("features.zig");
 const Hideset = @import("Hideset.zig");
 const Parser = @import("Preprocessor/Parser.zig");
@@ -309,7 +310,7 @@ pub const InitOptions = struct {
     };
 };
 
-pub fn init(comp: *Compilation, options: InitOptions) !Preprocessor {
+pub fn init(comp: *Compilation, options: InitOptions) Error!Preprocessor {
     const source_epoch: SourceEpoch = options.source_epoch orelse (comp.environment.sourceEpoch(comp.io) catch |er| switch (er) {
         error.InvalidEpoch => blk: {
             const diagnostic: Diagnostic = .invalid_source_epoch;
@@ -344,7 +345,7 @@ fn addBuiltinMacro(pp: *Preprocessor, name: []const u8, builtin_kind: Macro.Buil
     });
 }
 
-pub fn addBuiltinMacros(pp: *Preprocessor) !void {
+pub fn addBuiltinMacros(pp: *Preprocessor) Allocator.Error!void {
     try pp.addBuiltinMacro("__has_attribute", .{ .func = .has_attribute });
     try pp.addBuiltinMacro("__has_c_attribute", .{ .func = .has_c_attribute });
     try pp.addBuiltinMacro("__has_declspec_attribute", .{ .func = .has_declspec_attribute });
@@ -532,7 +533,7 @@ pub fn tokenize(pp: *Preprocessor, source: Source) Error!Token {
     }
 }
 
-pub fn addIncludeStart(pp: *Preprocessor, source: Source.Id) !void {
+pub fn addIncludeStart(pp: *Preprocessor, source: Source.Id) Error!void {
     if (pp.linemarkers == .none) return;
     try pp.addToken(.{ .id = .include_start, .loc = .{
         .id = source,
@@ -541,7 +542,7 @@ pub fn addIncludeStart(pp: *Preprocessor, source: Source.Id) !void {
     } });
 }
 
-pub fn addIncludeResume(pp: *Preprocessor, source: Source.Id, offset: u32, line: u32) !void {
+pub fn addIncludeResume(pp: *Preprocessor, source: Source.Id, offset: u32, line: u32) Error!void {
     if (pp.linemarkers == .none) return;
     try pp.addToken(.{ .id = .include_resume, .loc = .{
         .id = source,
@@ -1014,7 +1015,7 @@ fn tokFromRaw(raw: RawToken) TokenWithExpansionLocs {
 
 pub const Diagnostic = @import("Preprocessor/Diagnostic.zig");
 
-pub fn err(pp: *const Preprocessor, loc: anytype, diagnostic: Diagnostic, args: anytype) Compilation.Error!void {
+pub fn err(pp: *const Preprocessor, loc: anytype, diagnostic: Diagnostic, args: anytype) Error!void {
     if (pp.diagnostics.effectiveKind(diagnostic) == .off) return;
     const old_suppress_system = pp.diagnostics.state.suppress_system_headers;
     defer pp.diagnostics.state.suppress_system_headers = old_suppress_system;
@@ -1022,7 +1023,7 @@ pub fn err(pp: *const Preprocessor, loc: anytype, diagnostic: Diagnostic, args: 
 
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, pp.comp.gpa);
-    var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
+    var allocating: Io.Writer.Allocating = .init(bfa.allocator());
     defer allocating.deinit();
 
     Diagnostics.formatArgs(&allocating.writer, diagnostic.fmt, args) catch return error.OutOfMemory;
@@ -1049,10 +1050,10 @@ pub fn err(pp: *const Preprocessor, loc: anytype, diagnostic: Diagnostic, args: 
     }, true);
 }
 
-fn fatal(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: anytype) Compilation.Error {
+fn fatal(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: anytype) Error {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, pp.comp.gpa);
-    var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
+    var allocating: Io.Writer.Allocating = .init(bfa.allocator());
     defer allocating.deinit();
 
     Diagnostics.formatArgs(&allocating.writer, fmt, args) catch return error.OutOfMemory;
@@ -1068,7 +1069,7 @@ fn fatal(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: anyty
     unreachable;
 }
 
-fn fatalNotFound(pp: *Preprocessor, tok: TokenWithExpansionLocs, filename: []const u8) Compilation.Error {
+fn fatalNotFound(pp: *Preprocessor, tok: TokenWithExpansionLocs, filename: []const u8) Error {
     const old = pp.diagnostics.state.fatal_errors;
     pp.diagnostics.state.fatal_errors = true;
     defer pp.diagnostics.state.fatal_errors = old;
@@ -1094,7 +1095,7 @@ fn verboseLog(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: 
     const line_col = source.lineCol(.{ .id = raw.source, .line = raw.line, .byte_offset = raw.start });
 
     var stderr_buf: [4096]u8 = undefined;
-    var stderr = std.Io.File.stderr().writer(pp.comp.io, &stderr_buf);
+    var stderr = Io.File.stderr().writer(pp.comp.io, &stderr_buf);
     const w = &stderr.interface;
 
     w.print("{s}:{d}:{d}: ", .{ source.path, line_col.line_no, line_col.col }) catch return;
@@ -3228,7 +3229,7 @@ fn embed(pp: *Preprocessor, tokenizer: *Tokenizer) MacroError!void {
 
     const Range = EmbedArgIterator.Range;
 
-    var limit: ?std.Io.Limit = null;
+    var limit: ?Io.Limit = null;
     var prefix: ?Range = null;
     var suffix: ?Range = null;
     var if_empty: ?Range = null;
@@ -3534,7 +3535,7 @@ fn include(pp: *Preprocessor, tokenizer: *Tokenizer, which: Compilation.WhichInc
     try pp.addIncludeResume(next.source, next.end, next.line);
 }
 
-pub fn addToken(pp: *Preprocessor, tok_arg: TokenWithExpansionLocs) !void {
+pub fn addToken(pp: *Preprocessor, tok_arg: TokenWithExpansionLocs) Error!void {
     const gpa = pp.comp.gpa;
     const tok = try pp.unescapeUcn(tok_arg);
     if (tok.expansion_locs) |expansion_locs| {
@@ -3550,13 +3551,13 @@ pub fn addTokenAssumeCapacity(pp: *Preprocessor, tok: TokenWithExpansionLocs) vo
     pp.tokens.appendAssumeCapacity(.{ .id = tok.id, .loc = tok.loc });
 }
 
-pub fn ensureTotalTokenCapacity(pp: *Preprocessor, capacity: usize) !void {
+pub fn ensureTotalTokenCapacity(pp: *Preprocessor, capacity: usize) Allocator.Error!void {
     const gpa = pp.comp.gpa;
     try pp.tokens.ensureTotalCapacity(gpa, capacity);
     try pp.expansion_entries.ensureTotalCapacity(gpa, capacity);
 }
 
-pub fn ensureUnusedTokenCapacity(pp: *Preprocessor, capacity: usize) !void {
+pub fn ensureUnusedTokenCapacity(pp: *Preprocessor, capacity: usize) Allocator.Error!void {
     const gpa = pp.comp.gpa;
     try pp.tokens.ensureUnusedCapacity(gpa, capacity);
     try pp.expansion_entries.ensureUnusedCapacity(gpa, capacity);
@@ -3736,7 +3737,7 @@ fn findIncludeSource(pp: *Preprocessor, tokenizer: *Tokenizer, first: RawToken, 
 
 fn printLinemarker(
     pp: *Preprocessor,
-    w: *std.Io.Writer,
+    w: *Io.Writer,
     line_no: u32,
     source: Source,
     start_resume: enum(u8) { start, @"resume", none },
@@ -3778,7 +3779,7 @@ pub const DumpMode = enum {
 /// Pretty-print the macro define or undef at location `loc`.
 /// We re-tokenize the directive because we are printing a macro that may have the same name as one in
 /// `pp.defines` but a different definition (due to being #undef'ed and then redefined)
-fn prettyPrintMacro(pp: *Preprocessor, w: *std.Io.Writer, loc: Source.Location, parts: enum { name_only, name_and_body }) !void {
+fn prettyPrintMacro(pp: *Preprocessor, w: *Io.Writer, loc: Source.Location, parts: enum { name_only, name_and_body }) !void {
     const source = pp.comp.getSource(loc.id);
     var tokenizer: Tokenizer = .{
         .buf = source.buf,
@@ -3817,7 +3818,7 @@ fn prettyPrintMacro(pp: *Preprocessor, w: *std.Io.Writer, loc: Source.Location, 
     }
 }
 
-fn prettyPrintMacrosOnly(pp: *Preprocessor, w: *std.Io.Writer) !void {
+fn prettyPrintMacrosOnly(pp: *Preprocessor, w: *Io.Writer) !void {
     for (pp.defines.values()) |macro| {
         if (macro.isBuiltin()) continue;
 
@@ -3829,7 +3830,7 @@ fn prettyPrintMacrosOnly(pp: *Preprocessor, w: *std.Io.Writer) !void {
 }
 
 /// Pretty print tokens and try to preserve whitespace.
-pub fn prettyPrintTokens(pp: *Preprocessor, w: *std.Io.Writer, macro_dump_mode: DumpMode) !void {
+pub fn prettyPrintTokens(pp: *Preprocessor, w: *Io.Writer, macro_dump_mode: DumpMode) Io.Writer.Error!void {
     if (macro_dump_mode == .macros_only) {
         return pp.prettyPrintMacrosOnly(w);
     }
@@ -3964,7 +3965,7 @@ fn fmtEscapes(bytes: []const u8) FmtEscapes {
 }
 const FmtEscapes = struct {
     bytes: []const u8,
-    pub fn format(ctx: FmtEscapes, w: *std.Io.Writer) !void {
+    pub fn format(ctx: FmtEscapes, w: *Io.Writer) Io.Writer.Error!void {
         for (ctx.bytes) |byte| switch (byte) {
             '\n' => try w.writeAll("\\n"),
             '\r' => try w.writeAll("\\r"),
@@ -4001,7 +4002,7 @@ test "Preserve pragma tokens sometimes" {
             const eof = try pp.preprocess(test_runner_macros);
             try pp.addToken(eof);
 
-            var allocating: std.Io.Writer.Allocating = .init(gpa);
+            var allocating: Io.Writer.Allocating = .init(gpa);
             defer allocating.deinit();
 
             try pp.prettyPrintTokens(&allocating.writer, .result_only);

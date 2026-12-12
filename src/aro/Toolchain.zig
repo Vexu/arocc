@@ -1,5 +1,6 @@
 const std = @import("std");
 const mem = std.mem;
+const Allocator = mem.Allocator;
 
 const system_defaults = @import("system_defaults");
 
@@ -9,6 +10,8 @@ const Multilib = @import("Toolchain/Multilib.zig");
 const Target = @import("Target.zig");
 const Linux = @import("Toolchain/Linux.zig");
 const Darwin = @import("Toolchain/Darwin.zig");
+
+pub const DiscoverError = Allocator.Error || error{TooManyMultilibs};
 
 pub const PathList = std.ArrayList([]const u8);
 
@@ -41,7 +44,7 @@ const Inner = union(enum) {
     linux: Linux,
     unknown: void,
 
-    fn deinit(self: *Inner, allocator: mem.Allocator) void {
+    fn deinit(self: *Inner, allocator: Allocator) void {
         switch (self.*) {
             .linux => |*linux| linux.deinit(allocator),
             .darwin, .uninitialized, .unknown => {},
@@ -112,7 +115,7 @@ fn getDefaultLinker(tc: *const Toolchain) []const u8 {
 }
 
 /// Call this after driver has finished parsing command line arguments to find the toolchain
-pub fn discover(tc: *Toolchain) !void {
+pub fn discover(tc: *Toolchain) DiscoverError!void {
     if (tc.inner != .uninitialized) return;
 
     const target = tc.getTarget();
@@ -150,12 +153,12 @@ pub fn deinit(tc: *Toolchain) void {
 }
 
 /// Write assembler path to `buf` and return a slice of it
-pub fn getAssemblerPath(tc: *const Toolchain, buf: []u8) ![]const u8 {
+pub fn getAssemblerPath(tc: *const Toolchain, buf: []u8) []const u8 {
     return tc.getProgramPath("as", buf);
 }
 
 /// Write linker path to `buf` and return a slice of it
-pub fn getLinkerPath(tc: *const Toolchain, buf: []u8) ![]const u8 {
+pub fn getLinkerPath(tc: *const Toolchain, buf: []u8) Compilation.Error![]const u8 {
     // --ld-path= takes precedence over -fuse-ld= and specifies the executable
     // name. -B, COMPILER_PATH and PATH are consulted if the value does not
     // contain a path component separator.
@@ -255,7 +258,7 @@ fn possibleProgramNames(
 }
 
 /// Add toolchain `file_paths` to argv as `-L` arguments
-pub fn addFilePathLibArgs(tc: *const Toolchain, argv: *std.ArrayList([]const u8)) !void {
+pub fn addFilePathLibArgs(tc: *const Toolchain, argv: *std.ArrayList([]const u8)) Allocator.Error!void {
     try argv.ensureUnusedCapacity(tc.comp.gpa, tc.file_paths.items.len);
 
     var bytes_needed: usize = 0;
@@ -306,7 +309,7 @@ pub fn getSysroot(tc: *const Toolchain) []const u8 {
 
 /// Search for `name` in a variety of places
 /// TODO: cache results based on `name` so we're not repeatedly allocating the same strings?
-pub fn getFilePath(tc: *const Toolchain, name: []const u8) ![]const u8 {
+pub fn getFilePath(tc: *const Toolchain, name: []const u8) Allocator.Error![]const u8 {
     var path_buf: [std.fs.max_path_bytes]u8 = undefined;
     var fib = std.heap.FixedBufferAllocator.init(&path_buf);
     const allocator = fib.allocator();
@@ -360,7 +363,7 @@ const PathKind = enum {
 
 /// Join `components` into a path. If the path exists, dupe it into the Compilation arena and
 /// add it to the specified path list.
-pub fn addPathIfExists(tc: *Toolchain, components: []const []const u8, dest_kind: PathKind) !void {
+pub fn addPathIfExists(tc: *Toolchain, components: []const []const u8, dest_kind: PathKind) Allocator.Error!void {
     var path_buf: [std.fs.max_path_bytes]u8 = undefined;
     var fib = std.heap.FixedBufferAllocator.init(&path_buf);
 
@@ -379,7 +382,7 @@ pub fn addPathIfExists(tc: *Toolchain, components: []const []const u8, dest_kind
 
 /// Join `components` using the Compilation arena and add the resulting path to `dest_kind`. Does not check
 /// whether the path actually exists
-pub fn addPathFromComponents(tc: *Toolchain, components: []const []const u8, dest_kind: PathKind) !void {
+pub fn addPathFromComponents(tc: *Toolchain, components: []const []const u8, dest_kind: PathKind) Allocator.Error!void {
     const full_path = try std.fs.path.join(tc.comp.arena, components);
     const dest = switch (dest_kind) {
         .library => &tc.library_paths,
@@ -391,7 +394,7 @@ pub fn addPathFromComponents(tc: *Toolchain, components: []const []const u8, des
 
 /// Add linker args to `argv`. Does not add path to linker executable as first item; that must be handled separately
 /// Items added to `argv` will be string literals or owned by `tc.comp.arena` so they must not be individually freed
-pub fn buildLinkerArgs(tc: *Toolchain, argv: *std.ArrayList([]const u8), output_name: ?[]const u8, link_objects: []const []const u8) !void {
+pub fn buildLinkerArgs(tc: *Toolchain, argv: *std.ArrayList([]const u8), output_name: ?[]const u8, link_objects: []const []const u8) Compilation.Error!void {
     return switch (tc.inner) {
         .uninitialized => unreachable,
         .linux => |*linux| linux.buildLinkerArgs(tc, argv, output_name, link_objects),
@@ -524,7 +527,7 @@ fn addLibGCC(tc: *const Toolchain, argv: *std.ArrayList([]const u8)) !void {
     }
 }
 
-pub fn addRuntimeLibs(tc: *const Toolchain, argv: *std.ArrayList([]const u8)) !void {
+pub fn addRuntimeLibs(tc: *const Toolchain, argv: *std.ArrayList([]const u8)) Compilation.Error!void {
     const target = tc.getTarget();
     const rlt = tc.getRuntimeLibKind();
     switch (rlt) {
@@ -548,7 +551,7 @@ pub fn addRuntimeLibs(tc: *const Toolchain, argv: *std.ArrayList([]const u8)) !v
     }
 }
 
-pub fn defineSystemIncludes(tc: *Toolchain, includes: *std.ArrayList(Compilation.Include)) !void {
+pub fn defineSystemIncludes(tc: *Toolchain, includes: *std.ArrayList(Compilation.Include)) Compilation.Error!void {
     return switch (tc.inner) {
         .uninitialized => unreachable,
         .linux => |*linux| linux.defineSystemIncludes(tc, includes),
@@ -567,17 +570,17 @@ pub fn defineSystemIncludes(tc: *Toolchain, includes: *std.ArrayList(Compilation
     };
 }
 
-pub fn addSystemIncludeDirJoined(tc: *const Toolchain, components: []const []const u8, includes: *std.ArrayList(Compilation.Include)) !void {
+pub fn addSystemIncludeDirJoined(tc: *const Toolchain, components: []const []const u8, includes: *std.ArrayList(Compilation.Include)) Allocator.Error!void {
     const path = try std.fs.path.join(tc.comp.arena, components);
     try tc.addSystemIncludeDir(path, includes);
 }
 
-pub fn addSystemIncludeDir(tc: *const Toolchain, path: []const u8, includes: *std.ArrayList(Compilation.Include)) !void {
+pub fn addSystemIncludeDir(tc: *const Toolchain, path: []const u8, includes: *std.ArrayList(Compilation.Include)) Allocator.Error!void {
     try includes.append(tc.comp.gpa, .{ .kind = .system, .path = try tc.comp.arena.dupe(u8, path) });
 }
 
 /// Add built-in aro headers directory to system include paths
-pub fn addBuiltinIncludeDir(tc: *const Toolchain, includes: *std.ArrayList(Compilation.Include)) !void {
+pub fn addBuiltinIncludeDir(tc: *const Toolchain, includes: *std.ArrayList(Compilation.Include)) Compilation.Error!void {
     const io = tc.comp.io;
     const gpa = tc.comp.gpa;
     const arena = tc.comp.arena;
@@ -671,7 +674,7 @@ pub fn err(tc: *const Toolchain, fmt: []const u8, args: anytype) Compilation.Err
     try tc.comp.diagnostics.add(.{ .kind = .@"error", .text = allocating.written(), .location = null });
 }
 
-pub fn fatal(tc: *const Toolchain, comptime fmt: []const u8, args: anytype) error{ FatalError, OutOfMemory } {
+pub fn fatal(tc: *const Toolchain, comptime fmt: []const u8, args: anytype) Compilation.Error {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, tc.comp.gpa);
     var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());

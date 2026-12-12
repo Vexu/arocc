@@ -21,7 +21,7 @@ pub const Detected = struct {
         d.multilib_count = found_count;
     }
 
-    pub fn select(d: *Detected, check_flags: []const []const u8) !bool {
+    pub fn select(d: *Detected, check_flags: []const []const u8) Toolchain.DiscoverError!bool {
         var selected: ?Multilib = null;
 
         for (d.multilibs()) |multilib| {
