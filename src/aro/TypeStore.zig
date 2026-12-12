@@ -2052,6 +2052,91 @@ pub const Type = union(enum) {
             }
             return false;
         }
+
+        pub const Iterator = struct {
+            record: Record,
+            comp: *const Compilation,
+            is_union: bool,
+            field_i: usize = 0,
+            bitfield_start_offset: ?usize = null,
+            bitfield_max_offset: usize = undefined,
+            seen_union_bitfield: bool = false,
+
+            pub const Item = union(enum) {
+                field: Field,
+                bitfield_start: usize,
+                bitfield_end,
+            };
+
+            pub fn next(it: *Iterator) ?Item {
+                // Union bitfields are separate.
+                if (it.seen_union_bitfield) {
+                    it.bitfield_start_offset = null;
+                    it.seen_union_bitfield = false;
+                    return .bitfield_end;
+                }
+
+                if (it.field_i >= it.record.fields.len) {
+                    // Add bitfield end marker before end of fields.
+                    if (it.bitfield_start_offset != null) {
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    }
+                    return null;
+                }
+                const field = it.record.fields[it.field_i];
+                const opt_width = field.bit_width.unpack();
+
+                if (it.bitfield_start_offset) |prev_end| {
+                    const width = opt_width orelse {
+                        // Non-bitfield after bitfields.
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    };
+
+                    // :0 field ends the current bitfield.
+                    if (width == 0) {
+                        it.field_i += 1;
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    }
+
+                    // If this field's offset is greater than the maximum
+                    // of the current one, it is in a separate bitfield.
+                    if (field.layout.offset_bits > it.bitfield_max_offset) {
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    }
+
+                    // If this field doesn't start after the previous one
+                    // they are in separate bitfields.
+                    if (field.layout.offset_bits != prev_end) {
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    }
+                    it.bitfield_start_offset = field.layout.offset_bits + width;
+
+                    // The union bitfield has been returned, next iteration add an end marker.
+                    if (it.is_union) {
+                        it.seen_union_bitfield = true;
+                    }
+                } else if (opt_width) |_| {
+                    // Bitfield after non-bitfield starts a new one.
+                    it.bitfield_start_offset = field.layout.offset_bits;
+
+                    const field_size = field.qt.bitSizeof(it.comp);
+                    it.bitfield_max_offset = field.layout.offset_bits + field_size;
+                    return .{ .bitfield_start = field_size };
+                }
+
+                it.field_i += 1;
+                return .{ .field = field };
+            }
+        };
+
+        pub fn iterateFields(record: Record, comp: *const Compilation, is_union: bool) Iterator {
+            return .{ .record = record, .comp = comp, .is_union = is_union };
+        }
     };
 
     pub const Enum = struct {
@@ -2883,21 +2968,21 @@ pub fn dumpLayouts(comp: *const Compilation, term: std.Io.Terminal) std.Io.Termi
         try term.setColor(.reset);
         try w.writeAll(")");
 
-        var in_bitfield: bool = false;
-        for (record.fields) |field| {
-            const opt_width = field.bit_width.unpack();
-            if (opt_width == 0) continue;
-            if (opt_width == null and in_bitfield) {
-                in_bitfield = false;
-                try term.setColor(ATTRIBUTE);
-                try w.writeAll("\n  bitfield end:");
-            }
-            if (opt_width != null and !in_bitfield) {
-                in_bitfield = true;
-                try term.setColor(ATTRIBUTE);
-                try w.writeAll("\n  bitfield start:");
-            }
-
+        var it = record.iterateFields(comp, tag == .@"union");
+        while (it.next()) |item| {
+            const field = switch (item) {
+                .field => |f| f,
+                .bitfield_end => {
+                    try term.setColor(ATTRIBUTE);
+                    try w.writeAll("\n  }");
+                    continue;
+                },
+                .bitfield_start => |size| {
+                    try term.setColor(ATTRIBUTE);
+                    try w.print("\n  bitfield({d}) {{", .{size});
+                    continue;
+                },
+            };
             {
                 try w.writeAll("\n    ");
                 try term.setColor(TYPE);
@@ -2923,10 +3008,6 @@ pub fn dumpLayouts(comp: *const Compilation, term: std.Io.Terminal) std.Io.Termi
             try w.print("{d:>3}", .{field.layout.offset_bits});
             try term.setColor(.reset);
             try w.writeAll(" bits)");
-        }
-        if (in_bitfield) {
-            try term.setColor(ATTRIBUTE);
-            try w.writeAll("\n  bitfield end:");
         }
 
         try term.setColor(.reset);
