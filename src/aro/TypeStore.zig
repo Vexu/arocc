@@ -2833,6 +2833,108 @@ fn generateVaListType(ts: *TypeStore, comp: *Compilation) !QualType {
     } });
 }
 
+pub fn dumpLayouts(comp: *const Compilation, term: std.Io.Terminal) std.Io.Terminal.SetColorError!void {
+    const TYPE = std.Io.Terminal.Color.bright_magenta;
+    const TAG = std.Io.Terminal.Color.bright_cyan;
+    const NAME = std.Io.Terminal.Color.bright_red;
+    const LITERAL = std.Io.Terminal.Color.bright_green;
+    const ATTRIBUTE = std.Io.Terminal.Color.bright_yellow;
+    const pad = struct {
+        fn pad(w: *std.Io.Writer, start: usize, to: usize) !void {
+            const end = w.buffered().len;
+            if (end < start) {
+                try w.writeByte(' ');
+                return;
+            }
+            const len = end - start;
+            try w.splatByteAll(' ', (to -| len) + 1);
+        }
+    }.pad;
+    const w = term.writer;
+
+    for (comp.type_store.types.items(.tag), 0..) |tag, i| {
+        if (tag != .@"struct" and tag != .@"union") continue;
+        const qt: QualType = .{ ._index = @fromBackingInt(@intCast(i)) };
+        const record = qt.getRecord(comp).?;
+        const layout = record.layout.?;
+
+        try term.setColor(TAG);
+        try w.print("{t} ", .{tag});
+
+        try term.setColor(NAME);
+        try w.print("{s} ", .{record.name.lookup(comp)});
+
+        try term.setColor(.reset);
+        try w.writeAll("size(");
+        try term.setColor(LITERAL);
+        try w.print("{d}", .{layout.size_bits / 8});
+        try term.setColor(.reset);
+        try w.writeAll(") align(field: ");
+        try term.setColor(LITERAL);
+        try w.print("{d}", .{layout.field_alignment_bits / 8});
+        try term.setColor(.reset);
+        try w.writeAll(", ptr: ");
+        try term.setColor(LITERAL);
+        try w.print("{d}", .{layout.pointer_alignment_bits / 8});
+        try term.setColor(.reset);
+        try w.writeAll(", required: ");
+        try term.setColor(LITERAL);
+        try w.print("{d}", .{layout.required_alignment_bits / 8});
+        try term.setColor(.reset);
+        try w.writeAll(")");
+
+        var in_bitfield: bool = false;
+        for (record.fields) |field| {
+            const opt_width = field.bit_width.unpack();
+            if (opt_width == 0) continue;
+            if (opt_width == null and in_bitfield) {
+                in_bitfield = false;
+                try term.setColor(ATTRIBUTE);
+                try w.writeAll("\n  bitfield end:");
+            }
+            if (opt_width != null and !in_bitfield) {
+                in_bitfield = true;
+                try term.setColor(ATTRIBUTE);
+                try w.writeAll("\n  bitfield start:");
+            }
+
+            {
+                try w.writeAll("\n    ");
+                try term.setColor(TYPE);
+                const start = w.buffered().len;
+                try field.qt.dump(comp, w);
+                try pad(w, start, 15);
+            }
+
+            {
+                try term.setColor(NAME);
+                const start = w.buffered().len;
+                try w.print("{s}", .{field.name.lookup(comp)});
+                try pad(w, start, 20);
+            }
+
+            try term.setColor(.reset);
+            try w.writeAll("size(");
+            try term.setColor(LITERAL);
+            try w.print("{d:>3}", .{field.layout.size_bits});
+            try term.setColor(.reset);
+            try w.writeAll(" bits)\toffset(");
+            try term.setColor(LITERAL);
+            try w.print("{d:>3}", .{field.layout.offset_bits});
+            try term.setColor(.reset);
+            try w.writeAll(" bits)");
+        }
+        if (in_bitfield) {
+            try term.setColor(ATTRIBUTE);
+            try w.writeAll("\n  bitfield end:");
+        }
+
+        try term.setColor(.reset);
+        try w.writeAll("\n\n");
+    }
+    try w.flush();
+}
+
 /// An unfinished Type
 pub const Builder = struct {
     parser: *Parser,

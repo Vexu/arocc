@@ -69,6 +69,7 @@ verbose_pp: bool = false,
 verbose_ir: bool = false,
 verbose_linker_args: bool = false,
 verbose_search_path: bool = false,
+verbose_layout: bool = false,
 apple_kext: bool = false,
 mkernel: bool = false,
 mabicalls: ?bool = null,
@@ -259,6 +260,7 @@ pub const usage =
     \\  --verbose-pp            Dump preprocessor state
     \\  --verbose-ir            Dump ir to stdout
     \\  --verbose-linker-args   Dump linker args to stdout
+    \\  --verbose-layout        Dump record layouts to stdout
     \\
     \\
 ;
@@ -737,6 +739,8 @@ pub fn parseArgs(
                 d.verbose_ir = true;
             } else if (mem.eql(u8, arg, "--verbose-linker-args")) {
                 d.verbose_linker_args = true;
+            } else if (mem.eql(u8, arg, "--verbose-layout")) {
+                d.verbose_layout = true;
             } else if (mem.eql(u8, arg, "-C") or mem.eql(u8, arg, "--comments")) {
                 d.comp.langopts.preserve_comments = true;
                 comment_arg = arg;
@@ -1501,6 +1505,14 @@ fn processSource(
     if (d.verbose_ast) {
         var stdout = std.Io.File.stdout().writer(io, &writer_buf);
         tree.dump(.{
+            .mode = try d.detectMode(stdout.file),
+            .writer = &stdout.interface,
+        }) catch {};
+    }
+
+    if (d.verbose_layout) {
+        var stdout = std.Io.File.stdout().writer(io, &writer_buf);
+        comp.dumpRecordLayouts(.{
             .mode = try d.detectMode(stdout.file),
             .writer = &stdout.interface,
         }) catch {};
