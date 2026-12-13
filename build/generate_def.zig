@@ -336,7 +336,7 @@ const DafsaBuilder = struct {
     arena: std.heap.ArenaAllocator.State,
     allocator: Allocator,
     unchecked_nodes: std.ArrayList(UncheckedNode),
-    minimized_nodes: std.HashMapUnmanaged(*Node, *Node, Node.DuplicateContext, std.hash_map.default_max_load_percentage),
+    minimized_nodes: std.hash_map.Custom(*Node, *Node, Node.DuplicateContext, std.hash_map.default_max_load_percentage),
     previous_word_buf: [128]u8 = undefined,
     previous_word: []u8 = &[_]u8{},
 
@@ -519,7 +519,7 @@ const DafsaBuilder = struct {
         var queue: std.ArrayList(*Node) = .empty;
         defer queue.deinit(db.allocator);
 
-        var child_indexes: std.AutoHashMapUnmanaged(*Node, usize) = .empty;
+        var child_indexes: std.hash_map.Auto(*Node, usize) = .empty;
         defer child_indexes.deinit(db.allocator);
 
         try child_indexes.ensureTotalCapacity(db.allocator, @intCast(db.edgeCount()));
@@ -542,7 +542,7 @@ const DafsaBuilder = struct {
         node: *Node,
         writer: *std.Io.Writer,
         queue: *std.ArrayList(*Node),
-        child_indexes: *std.AutoHashMapUnmanaged(*Node, usize),
+        child_indexes: *std.hash_map.Auto(*Node, usize),
         first_available_index: usize,
     ) !usize {
         var cur_available_index = first_available_index;

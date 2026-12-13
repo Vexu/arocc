@@ -54,7 +54,7 @@ const Map = @This();
 
 attributes: std.MultiArrayList(Repr) = .empty,
 extra: std.ArrayList(u32) = .empty,
-decl_attrs: std.AutoHashMapUnmanaged(Tree.Node.Index, struct { u32, u32 }) = .empty,
+decl_attrs: std.hash_map.Auto(Tree.Node.Index, struct { u32, u32 }) = .empty,
 
 pub const Ref = enum(u32) { _ };
 
