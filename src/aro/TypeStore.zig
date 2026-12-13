@@ -1649,7 +1649,14 @@ pub const QualType = bitpack struct(u32) {
                 try func.return_type.dump(comp, w);
             },
             .block => |block| {
-                const func = block.func.get(comp, .func).?; // `validateExtra` ensures this invariant
+                const func: Type.Func = if (!block.func.isInvalid())
+                    block.func.get(comp, .func).? // `validateExtra` ensures this invariant
+                else
+                    .{
+                        .return_type = .int,
+                        .kind = .normal,
+                        .params = &.{},
+                    };
                 try w.writeAll("block (");
                 for (func.params, 0..) |param, i| {
                     if (i != 0) try w.writeAll(", ");
