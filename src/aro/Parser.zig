@@ -9559,8 +9559,10 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
 
             try operand.lvalConversion(p);
             const scalar_qt = if (operand.qt.get(p.comp, .vector)) |vec| vec.elem else operand.qt;
-            if (!scalar_qt.isInt(p.comp) and !scalar_qt.isFloat(p.comp))
+            if (!scalar_qt.isInt(p.comp) and !scalar_qt.isFloat(p.comp)) {
                 try p.err(tok, .invalid_argument_un, .{operand.qt});
+                operand.val = .{};
+            }
 
             try operand.usualUnaryConversion(p, tok);
             if (operand.val.isArithmetic(p.comp)) {
