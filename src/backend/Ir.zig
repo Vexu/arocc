@@ -623,12 +623,12 @@ fn writeType(ir: Ir, ty_ref: Interner.Ref, term: std.Io.Terminal) !void {
         .float_ty => |bits| try w.print("f{d}", .{bits}),
         .array_ty => |info| {
             try w.print("[{d} * ", .{info.len});
-            try ir.writeType(info.child, .{ .mode = .no_color, .writer = w });
+            try ir.writeType(info.child, .{ .mode = .no_color, .writer = w, .style = .{} });
             try w.writeByte(']');
         },
         .vector_ty => |info| {
             try w.print("<{d} * ", .{info.len});
-            try ir.writeType(info.child, .{ .mode = .no_color, .writer = w });
+            try ir.writeType(info.child, .{ .mode = .no_color, .writer = w, .style = .{} });
             try w.writeByte('>');
         },
         .record_ty => |elems| {
@@ -636,7 +636,7 @@ fn writeType(ir: Ir, ty_ref: Interner.Ref, term: std.Io.Terminal) !void {
             try w.writeAll("{ ");
             for (elems, 0..) |elem, i| {
                 if (i != 0) try w.writeAll(", ");
-                try ir.writeType(elem, .{ .mode = .no_color, .writer = w });
+                try ir.writeType(elem, .{ .mode = .no_color, .writer = w, .style = .{} });
             }
             try w.writeAll(" }");
         },
