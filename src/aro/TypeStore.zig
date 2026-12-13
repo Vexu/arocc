@@ -1395,8 +1395,12 @@ pub const QualType = bitpack struct(u32) {
                 return false;
             },
             .func => |func| {
-                const simple = try func.return_type.printPrologue(comp, desugar, w);
-                if (simple) try w.writeByte(' ');
+                if (func.return_type.isInvalid()) {
+                    try w.writeAll("int ");
+                } else {
+                    const simple = try func.return_type.printPrologue(comp, desugar, w);
+                    if (simple) try w.writeByte(' ');
+                }
                 return false;
             },
             .block => |block| {
@@ -1556,8 +1560,9 @@ pub const QualType = bitpack struct(u32) {
                 try w.writeByte('(');
                 for (func.params, 0..) |param, i| {
                     if (i != 0) try w.writeAll(", ");
-                    _ = try param.qt.printPrologue(comp, desugar, w);
-                    try param.qt.printEpilogue(comp, desugar, w);
+                    const param_qt: QualType = if (param.qt.isInvalid()) .int else param.qt;
+                    _ = try param_qt.printPrologue(comp, desugar, w);
+                    try param_qt.printEpilogue(comp, desugar, w);
                 }
                 if (func.kind != .normal) {
                     if (func.params.len != 0) try w.writeAll(", ");
@@ -1569,7 +1574,9 @@ pub const QualType = bitpack struct(u32) {
                 if (func.cc != .default) {
                     try w.print(" __attribute__(({t}))", .{func.cc});
                 }
-                continue :loop func.return_type.type(comp);
+                if (!func.return_type.isInvalid()) {
+                    continue :loop func.return_type.type(comp);
+                }
             },
             .array => |array| {
                 try w.writeByte('[');
