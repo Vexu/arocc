@@ -1689,7 +1689,7 @@ pub fn invokeLinker(d: *Driver, tc: *Toolchain, comptime fast_exit: bool) Compil
     if (fast_exit) d.exitWithCleanup(0);
 }
 
-fn exitWithCleanup(d: *Driver, code: u8) noreturn {
+pub fn exitWithCleanup(d: *Driver, code: u8) noreturn {
     for (d.link_objects.items[d.link_objects.items.len - d.temp_file_count ..]) |obj| {
         std.Io.Dir.deleteFileAbsolute(d.comp.io, obj) catch {};
     }
