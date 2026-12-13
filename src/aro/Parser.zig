@@ -232,6 +232,8 @@ record_members: std.ArrayList(struct { tok: TokenIndex, name: StringId }) = .emp
 
 @"switch": ?*Switch = null,
 in_loop: bool = false,
+/// First token of the `_Generic` association expression being parsed.
+generic_assoc_start: ?TokenIndex = null,
 pragma_pack: ?u8 = null,
 string_ids: struct {
     declspec_id: StringId,
@@ -915,6 +917,46 @@ fn getNode(p: *Parser, node: Node.Index, comptime tag: std.meta.Tag(Tree.Node)) 
         tag => |data| return data,
         else => return null,
     }
+}
+
+/// Like `getNode(node, .builtin_ref)` but also looks through generic selections.
+fn getBuiltinRef(p: *Parser, node: Node.Index) ?Node.BuiltinRef {
+    loop: switch (node.get(&p.tree)) {
+        .paren_expr => |un| continue :loop un.operand.get(&p.tree),
+        .generic_expr => |generic| continue :loop generic.chosen.get(&p.tree),
+        .generic_association_expr => |assoc| continue :loop assoc.expr.get(&p.tree),
+        .generic_default_expr => |default| continue :loop default.expr.get(&p.tree),
+        .builtin_ref => |builtin_ref| return builtin_ref,
+        else => return null,
+    }
+}
+
+/// Builtin functions must be directly called. `expr_start` is the first token
+/// of the expression that refers to the builtin.
+fn checkBuiltinCalled(p: *Parser, name_tok: TokenIndex, expr_start: TokenIndex) Error!void {
+    for (p.tok_ids[p.tok_i..]) |id| switch (id) {
+        .r_paren => {}, // closing grouped expr
+        .l_paren => return, // beginning of a call
+        else => break,
+    };
+    if (p.generic_assoc_start) |assoc_start| whole: {
+        // A builtin that is the whole expression of a `_Generic` association
+        // is checked by `genericSelection` if that association is chosen.
+        for (p.tok_ids[assoc_start..expr_start]) |id| {
+            if (id != .l_paren) break :whole;
+        }
+        const end = p.tok_i + (expr_start - assoc_start);
+        if (end >= p.tok_ids.len) break :whole;
+        for (p.tok_ids[p.tok_i..end]) |id| {
+            if (id != .r_paren) break :whole;
+        }
+        switch (p.tok_ids[end]) {
+            .comma, .r_paren => return,
+            else => {},
+        }
+    }
+    try p.err(name_tok, .builtin_must_be_called, .{});
+    return error.ParsingFailed;
 }
 
 pub fn isAddressOfStringLiteral(p: *Parser, node: Node.Index) bool {
@@ -6520,7 +6562,7 @@ const CallExpr = union(enum) {
     },
 
     fn init(p: *Parser, call_node: Node.Index, func_node: Node.Index) CallExpr {
-        if (p.getNode(call_node, .builtin_ref)) |builtin_ref| {
+        if (p.getBuiltinRef(call_node)) |builtin_ref| {
             const name = p.tokSlice(builtin_ref.name_tok);
             const expanded = p.comp.builtins.lookup(name);
             return .{ .builtin = .{ .builtin_tok = builtin_ref.name_tok, .expanded = expanded } };
@@ -10908,14 +10950,7 @@ fn primaryExpr(p: *Parser, eval: bool) Error!?Result {
 
             // Check if this is a builtin call.
             if (try p.comp.builtins.getOrCreate(p.comp, name)) |some| {
-                for (p.tok_ids[p.tok_i..]) |id| switch (id) {
-                    .r_paren => {}, // closing grouped expr
-                    .l_paren => break, // beginning of a call
-                    else => {
-                        try p.err(name_tok, .builtin_must_be_called, .{});
-                        return error.ParsingFailed;
-                    },
-                };
+                try p.checkBuiltinCalled(name_tok, name_tok);
                 if (some.header != .none) {
                     try p.err(name_tok, .implicit_builtin, .{name});
                     try p.err(name_tok, .implicit_builtin_header_note, .{
@@ -11633,7 +11668,7 @@ fn genericSelection(p: *Parser) Error!?Result {
             }
 
             const colon = try p.expectToken(.colon);
-            var res = try p.expect(assignExpr);
+            var res = try p.genericAssocExpr();
             res.node = try p.addNode(.{
                 .generic_association_expr = .{
                     .colon_tok = colon,
@@ -11661,7 +11696,7 @@ fn genericSelection(p: *Parser) Error!?Result {
             }
         } else if (p.eatToken(.keyword_default)) |tok| {
             _ = try p.expectToken(.colon);
-            var res = try p.expect(assignExpr);
+            var res = try p.genericAssocExpr();
             res.node = try p.addNode(.{
                 .generic_default_expr = .{
                     .default_tok = tok,
@@ -11704,6 +11739,10 @@ fn genericSelection(p: *Parser) Error!?Result {
         }
     }
 
+    if (p.getBuiltinRef(chosen.node)) |builtin_ref| {
+        try p.checkBuiltinCalled(builtin_ref.name_tok, kw_generic);
+    }
+
     return .{
         .qt = chosen.qt,
         .val = chosen.val,
@@ -11717,6 +11756,15 @@ fn genericSelection(p: *Parser) Error!?Result {
             },
         }),
     };
+}
+
+/// Parses the expression of a generic association. If that expression is just a
+/// builtin function, the builtin is checked to be called once it is chosen.
+fn genericAssocExpr(p: *Parser) Error!Result {
+    const saved_assoc_start = p.generic_assoc_start;
+    defer p.generic_assoc_start = saved_assoc_start;
+    p.generic_assoc_start = p.tok_i;
+    return p.expect(assignExpr);
 }
 
 test "Node locations" {
