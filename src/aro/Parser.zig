@@ -822,7 +822,7 @@ pub fn setTentativeDeclDefinition(p: *Parser, tentative_decl: Node.Index, defini
 /// Resolves file-scope tentative definitions, then clears definition fields of
 /// declarations that were not defined.
 fn finalizeTentativeDefinitions(p: *Parser) Allocator.Error!void {
-    var finalized: std.AutoHashMapUnmanaged(StringId, void) = .empty;
+    var finalized: std.hash_map.Auto(StringId, void) = .empty;
     defer finalized.deinit(p.comp.gpa);
 
     const tags = p.tree.nodes.items(.tag);

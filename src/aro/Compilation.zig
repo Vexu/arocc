@@ -808,8 +808,8 @@ fn generateSystemDefines(comp: *Compilation, w: *Io.Writer) !void {
             if (target.cpu.model.llvm_name) |name| {
                 try w.print("#define _MIPS_ARCH \"{s}\"\n", .{name});
                 var buf: [16]u8 = undefined;
-                std.ascii.upperString(buf[0..name.len], name);
                 const upper = buf[0..name.len];
+                std.ascii.upperString(upper, name);
                 try w.print("#define _MIPS_ARCH_{s} 1\n", .{upper});
             }
 
@@ -2345,9 +2345,9 @@ fn removeDuplicateSearchPaths(comp: *Compilation, start: usize, verbose: bool) !
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, comp.gpa);
     const allocator = bfa.allocator();
-    var seen_includes: std.StringHashMapUnmanaged(void) = .empty;
+    var seen_includes: std.hash_map.String(void) = .empty;
     defer seen_includes.deinit(allocator);
-    var seen_frameworks: std.StringHashMapUnmanaged(void) = .empty;
+    var seen_frameworks: std.hash_map.String(void) = .empty;
     defer seen_frameworks.deinit(allocator);
 
     var i = start;

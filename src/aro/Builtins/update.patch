@@ -954,7 +954,7 @@ index 000000000..bba16077a
 +        };
 +        defer gpa.free(def_contents);
 +
-+        var set: std.StringArrayHashMapUnmanaged(Builtin) = .empty;
++        var set: std.array_hash_map.String(Builtin) = .empty;
 +        defer set.deinit(gpa);
 +
 +        var line_it = std.mem.tokenizeAny(u8, def_contents, "\r\n");

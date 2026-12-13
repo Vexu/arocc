@@ -1025,7 +1025,7 @@ fn parseTarget(
     }
 
     if (m_args.len != 0) {
-        var llvm_to_index: std.StringHashMapUnmanaged(std.Target.Cpu.Feature.Set.Index) = .empty;
+        var llvm_to_index: std.hash_map.String(std.Target.Cpu.Feature.Set.Index) = .empty;
         defer llvm_to_index.deinit(d.comp.gpa);
 
         const features = arch.allFeaturesList();
