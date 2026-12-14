@@ -1523,11 +1523,9 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
 
             // We cannot refer to the function type here because the pointer to
             // type_store.extra might get invalidated while parsing the param decls.
-            const func_qt = init_d.d.qt.base(p.comp).qt;
-            const params_len = func_qt.get(p.comp, .func).?.params.len;
-
-            const new_params = try p.param_buf.addManyAsSlice(gpa, params_len);
-            for (new_params) |*new_param| {
+            const func_qt = init_d.d.qt;
+            const params_len = (func_qt.get(p.comp, .func) orelse Type.Func.placeholder).params.len;
+            for (try p.param_buf.addManyAsSlice(gpa, params_len)) |*new_param| {
                 new_param.name = .empty;
             }
 
@@ -1581,7 +1579,9 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
                     try p.syms.defineParam(p, interned_name, param_d.qt, param_d.name, param_node);
 
                     // find and correct parameter types
-                    for (func_qt.get(p.comp, .func).?.params, new_params) |param, *new_param| {
+                    const func_ty = func_qt.get(p.comp, .func) orelse Type.Func.placeholder;
+                    const new_params = p.param_buf.items[param_buf_top..];
+                    for (func_ty.params, new_params) |param, *new_param| {
                         if (param.name == interned_name) {
                             if (new_param.name == .empty) try p.addMaybeUnusued(param_node);
                             new_param.* = .{
@@ -1602,7 +1602,8 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
                 _ = try p.expectToken(.semicolon);
             }
 
-            const func_ty = func_qt.get(p.comp, .func).?;
+            const func_ty = func_qt.get(p.comp, .func) orelse Type.Func.placeholder;
+            const new_params = p.param_buf.items[param_buf_top..];
             for (func_ty.params, new_params) |param, *new_param| {
                 if (new_param.name == .empty) {
                     try p.err(param.name_tok, .param_not_declared, .{param.name.lookup(p.comp)});

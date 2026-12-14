@@ -1652,11 +1652,7 @@ pub const QualType = bitpack struct(u32) {
                 const func: Type.Func = if (!block.func.isInvalid())
                     block.func.get(comp, .func).? // `validateExtra` ensures this invariant
                 else
-                    .{
-                        .return_type = .int,
-                        .kind = .normal,
-                        .params = &.{},
-                    };
+                    .placeholder;
                 try w.writeAll("block (");
                 for (func.params, 0..) |param, i| {
                     if (i != 0) try w.writeAll(", ");
@@ -1860,6 +1856,13 @@ pub const Type = union(enum) {
         kind: Kind,
         params: []const Param,
         cc: CallingConvention = .default,
+
+        /// Placeholder / stand-in for invalid functions (e.g. parsing failure or invalid return type)
+        pub const placeholder: Func = .{
+            .return_type = .int,
+            .kind = .old_style,
+            .params = &.{},
+        };
 
         pub const Kind = enum(u2) {
             /// int foo(int bar, char baz) and int (void)
