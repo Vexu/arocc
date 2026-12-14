@@ -7829,7 +7829,7 @@ pub const Result = struct {
             target_qt = if (a_signed) try a_real.makeIntUnsigned(p.comp) else try b_real.makeIntUnsigned(p.comp);
         }
 
-        if (a.qt.is(p.comp, .complex) or b.qt.is(p.comp, .complex)) {
+        if ((a.qt.is(p.comp, .complex) or b.qt.is(p.comp, .complex)) and !target_qt.is(p.comp, .complex)) {
             target_qt = try target_qt.toComplex(p.comp);
         }
 
