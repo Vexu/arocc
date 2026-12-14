@@ -9597,8 +9597,13 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             }
 
             if (operand.val.is(.int, p.comp) or operand.val.is(.int, p.comp)) {
-                if (try operand.val.add(operand.val, .one, operand.qt, p.comp))
-                    try p.err(tok, .overflow, .{operand});
+                if (operand.qt.base(p.comp).type == .int) {
+                    if (try operand.val.add(operand.val, .one, operand.qt, p.comp))
+                        try p.err(tok, .overflow, .{operand});
+                } else {
+                    try p.err(tok, .invalid_argument_un, .{operand.qt});
+                    operand.val = .{};
+                }
             } else {
                 operand.val = .{};
             }
