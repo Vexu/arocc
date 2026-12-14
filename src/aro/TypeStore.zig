@@ -2179,7 +2179,7 @@ extra: std.ArrayList(u32) = .empty,
 anon_name_arena: std.heap.ArenaAllocator.State = .{},
 /// Alignment is a decl attribute in C but since it matters for sizeof calculations
 /// it is additionally stored here.
-requested_aligns: std.AutoHashMapUnmanaged(QualType, u32) = .empty,
+requested_aligns: std.hash_map.Auto(QualType, u32) = .empty,
 
 wchar: QualType = .invalid,
 wint: QualType = .invalid,

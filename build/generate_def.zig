@@ -2,9 +2,9 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 pub fn main(init: std.process.Init.Minimal) !void {
-    var debug_allocator: std.heap.DebugAllocator(.{ .stack_trace_frames = 0 }) = .{};
-    defer _ = debug_allocator.deinit();
-    const gpa = debug_allocator.allocator();
+    var safe_allocator = std.heap.SafeAllocator.init(std.heap.page_allocator, .{ .stack_trace_frames = 0 });
+    defer _ = safe_allocator.deinit();
+    const gpa = safe_allocator.allocator();
 
     var arena_allocator = std.heap.ArenaAllocator.init(gpa);
     defer arena_allocator.deinit();
@@ -30,7 +30,7 @@ pub fn main(init: std.process.Init.Minimal) !void {
     const input = try cwd.readFileAlloc(io, input_path, gpa, .unlimited);
     defer gpa.free(input);
 
-    var values: std.StringArrayHashMapUnmanaged([]const []const u8) = .empty;
+    var values: std.array_hash_map.String([]const []const u8) = .empty;
     var properties: std.ArrayList([]const u8) = .empty;
     var headers: std.ArrayList([]const u8) = .empty;
 
@@ -87,12 +87,12 @@ pub fn main(init: std.process.Init.Minimal) !void {
     // As a sanity check, confirm that the minimal perfect hashing doesn't
     // have any collisions
     {
-        var index_set = std.AutoHashMap(usize, void).init(arena);
-        defer index_set.deinit();
+        var index_set: std.hash_map.Auto(usize, void) = .empty;
+        defer index_set.deinit(arena);
 
         for (values.keys()) |name| {
             const index = builder.getUniqueIndex(name).?;
-            const result = try index_set.getOrPut(index);
+            const result = try index_set.getOrPut(arena, index);
             if (result.found_existing) {
                 std.debug.panic("clobbered {}, name={s}\n", .{ index, name });
             }
@@ -336,7 +336,7 @@ const DafsaBuilder = struct {
     arena: std.heap.ArenaAllocator.State,
     allocator: Allocator,
     unchecked_nodes: std.ArrayList(UncheckedNode),
-    minimized_nodes: std.HashMapUnmanaged(*Node, *Node, Node.DuplicateContext, std.hash_map.default_max_load_percentage),
+    minimized_nodes: std.hash_map.Custom(*Node, *Node, Node.DuplicateContext, std.hash_map.default_max_load_percentage),
     previous_word_buf: [128]u8 = undefined,
     previous_word: []u8 = &[_]u8{},
 
@@ -357,7 +357,7 @@ const DafsaBuilder = struct {
             .allocator = allocator,
             .arena = arena.state,
             .unchecked_nodes = .empty,
-            .minimized_nodes = .{},
+            .minimized_nodes = .empty,
         };
     }
 
@@ -519,7 +519,7 @@ const DafsaBuilder = struct {
         var queue: std.ArrayList(*Node) = .empty;
         defer queue.deinit(db.allocator);
 
-        var child_indexes: std.AutoHashMapUnmanaged(*Node, usize) = .empty;
+        var child_indexes: std.hash_map.Auto(*Node, usize) = .empty;
         defer child_indexes.deinit(db.allocator);
 
         try child_indexes.ensureTotalCapacity(db.allocator, @intCast(db.edgeCount()));
@@ -542,7 +542,7 @@ const DafsaBuilder = struct {
         node: *Node,
         writer: *std.Io.Writer,
         queue: *std.ArrayList(*Node),
-        child_indexes: *std.AutoHashMapUnmanaged(*Node, usize),
+        child_indexes: *std.hash_map.Auto(*Node, usize),
         first_available_index: usize,
     ) !usize {
         var cur_available_index = first_available_index;

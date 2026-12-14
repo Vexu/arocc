@@ -69,5 +69,5 @@ fn processSource(comp: *Compilation, builtin: Source, user_source: Source) !void
 
     var discard_buf: [256]u8 = undefined;
     var discarding: std.Io.Writer.Discarding = .init(&discard_buf);
-    try tree.dump(.{ .writer = &discarding.writer, .mode = .no_color });
+    try tree.dump(.{ .writer = &discarding.writer, .mode = .no_color, .style = .{} });
 }
