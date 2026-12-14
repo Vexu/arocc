@@ -83,12 +83,12 @@ pub fn main(init: process.Init.Minimal) u8 {
     driver.main(aro_name, args, fast_exit, assembly_backend.genAsm) catch |er| switch (er) {
         error.OutOfMemory => {
             std.debug.print("out of memory\n", .{});
-            if (fast_exit) process.exit(1);
+            if (fast_exit) driver.exitWithCleanup(1);
             return 1;
         },
         error.FatalError => {
             driver.printDiagnosticsStats();
-            if (fast_exit) process.exit(1);
+            if (fast_exit) driver.exitWithCleanup(1);
             return 1;
         },
         error.Canceled => unreachable,
