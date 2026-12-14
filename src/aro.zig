@@ -1,3 +1,4 @@
+pub const CFG = @import("aro/CFG.zig");
 pub const CodeGen = @import("aro/CodeGen.zig");
 pub const Compilation = @import("aro/Compilation.zig");
 pub const Diagnostics = @import("aro/Diagnostics.zig");
@@ -27,6 +28,7 @@ pub const version = backend.version;
 
 test {
     _ = @import("aro/Builtins.zig");
+    _ = @import("aro/CFG.zig");
     _ = @import("aro/Compilation.zig");
     _ = @import("aro/InitList.zig");
     _ = @import("aro/LangOpts.zig");
