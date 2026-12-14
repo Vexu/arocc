@@ -1505,10 +1505,10 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
 
         // Check return type of 'main' function.
         if (interned_declarator_name == p.string_ids.main_id) {
-            const func_ty = init_d.d.qt.get(p.comp, .func).?;
-            const int_ty = func_ty.return_type.get(p.comp, .int);
-            if (int_ty == null or int_ty.? != .int) {
-                try p.err(init_d.d.name, .main_return_type, .{});
+            if (init_d.d.qt.get(p.comp, .func)) |func_ty| {
+                if (func_ty.return_type.get(p.comp, .int) != .int) {
+                    try p.err(init_d.d.name, .main_return_type, .{});
+                }
             }
         }
 
