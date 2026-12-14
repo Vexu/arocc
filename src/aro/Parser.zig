@@ -9559,8 +9559,10 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
 
             try operand.lvalConversion(p);
             const scalar_qt = if (operand.qt.get(p.comp, .vector)) |vec| vec.elem else operand.qt;
-            if (!scalar_qt.isInt(p.comp) and !scalar_qt.isFloat(p.comp))
+            if (!scalar_qt.isInt(p.comp) and !scalar_qt.isFloat(p.comp)) {
                 try p.err(tok, .invalid_argument_un, .{operand.qt});
+                operand.val = .{};
+            }
 
             try operand.usualUnaryConversion(p, tok);
             if (operand.val.isArithmetic(p.comp)) {
@@ -9595,8 +9597,13 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             }
 
             if (operand.val.is(.int, p.comp) or operand.val.is(.int, p.comp)) {
-                if (try operand.val.add(operand.val, .one, operand.qt, p.comp))
-                    try p.err(tok, .overflow, .{operand});
+                if (operand.qt.base(p.comp).type == .int) {
+                    if (try operand.val.add(operand.val, .one, operand.qt, p.comp))
+                        try p.err(tok, .overflow, .{operand});
+                } else {
+                    try p.err(tok, .invalid_argument_un, .{operand.qt});
+                    operand.val = .{};
+                }
             } else {
                 operand.val = .{};
             }
@@ -9628,8 +9635,13 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             }
 
             if (operand.val.is(.int, p.comp) or operand.val.is(.int, p.comp)) {
-                if (try operand.val.decrement(operand.val, operand.qt, p.comp))
-                    try p.err(tok, .overflow, .{operand});
+                if (operand.qt.base(p.comp).type == .int) {
+                    if (try operand.val.decrement(operand.val, operand.qt, p.comp))
+                        try p.err(tok, .overflow, .{operand});
+                } else {
+                    try p.err(tok, .invalid_argument_un, .{operand.qt});
+                    operand.val = .{};
+                }
             } else {
                 operand.val = .{};
             }
