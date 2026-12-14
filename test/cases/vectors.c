@@ -9,7 +9,7 @@ void foo(void) {
     (f2v)1;
 }
 
-typedef _BitInt(4) invalid3 __attribute__((vector_size(4 * 2)));
+
 typedef _BitInt(11) invalid4 __attribute__((vector_size(11 * 2)));
 
 float subscript(f2v vec, int index) {
@@ -74,7 +74,6 @@ args = --target=x86_64-linux-gnu -Wno-unused
 vectors.c:1:40: error: invalid vector element type 'float *'
 vectors.c:2:39: error: vector size not an integral multiple of component size
 vectors.c:9:10: error: invalid conversion between vector type 'f2v' (vector of 2 'float' values) and integer type 'int' of different size
-vectors.c:12:44: error: '_BitInt' vector element width must be at least as wide as 'CHAR_BIT'
 vectors.c:13:45: error: '_BitInt' vector element width must be a power of 2
 vectors.c:27:7: error: cannot convert between vector type 'f2v' (vector of 2 'float' values) and vector type 'i3v' (vector of 3 'int' values) as implicit conversion would cause truncation
 vectors.c:33:5: error: invalid conversion between vector type 'i3v' (vector of 3 'int' values) and 'i2v' (vector of 2 'int' values) of different size

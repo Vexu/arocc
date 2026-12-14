@@ -1,4 +1,5 @@
 pub const std = @import("std");
+const Allocator = std.mem.Allocator;
 
 const Attribute = @import("Attribute.zig");
 const Compilation = @import("Compilation.zig");
@@ -44,6 +45,7 @@ const Repr = struct {
         vector,
         vector_neon,
         vector_neon_poly,
+        vector_ext_vector_type,
         @"struct",
         struct_incomplete,
         @"union",
@@ -394,6 +396,11 @@ pub const QualType = bitpack struct(u32) {
                 .elem = @bitCast(repr.data[0]),
                 .len = repr.data[1],
                 .kind = .neon_poly,
+            } },
+            .vector_ext_vector_type => .{ .vector = .{
+                .elem = @bitCast(repr.data[0]),
+                .len = repr.data[1],
+                .kind = .ext_vector_type,
             } },
             .@"struct", .@"union" => {
                 const layout_size = 5;
@@ -840,7 +847,7 @@ pub const QualType = bitpack struct(u32) {
 
     /// Make real int type unsigned.
     /// Discards attributes.
-    pub fn makeIntUnsigned(qt: QualType, comp: *Compilation) !QualType {
+    pub fn makeIntUnsigned(qt: QualType, comp: *Compilation) Allocator.Error!QualType {
         switch (qt.base(comp).type) {
             .int => |kind| switch (kind) {
                 .char => return .uchar,
@@ -876,7 +883,7 @@ pub const QualType = bitpack struct(u32) {
         };
     }
 
-    pub fn toComplex(qt: QualType, comp: *Compilation) !QualType {
+    pub fn toComplex(qt: QualType, comp: *Compilation) Allocator.Error!QualType {
         if (std.debug.runtime_safety) {
             switch (qt.base(comp).type) {
                 .complex => unreachable,
@@ -888,7 +895,7 @@ pub const QualType = bitpack struct(u32) {
         return comp.type_store.put(comp.gpa, .{ .complex = qt });
     }
 
-    pub fn decay(qt: QualType, comp: *Compilation) !QualType {
+    pub fn decay(qt: QualType, comp: *Compilation) Allocator.Error!QualType {
         if (qt.isInvalid()) return .invalid;
         switch (qt.base(comp).type) {
             .array => |array_ty| {
@@ -1518,6 +1525,7 @@ pub const QualType = bitpack struct(u32) {
                     },
                     .neon => try w.print("__attribute__((neon_vector_type({d}))) ", .{vector.len}),
                     .neon_poly => try w.print("__attribute__((neon_polyvector_type({d}))) ", .{vector.len}),
+                    .ext_vector_type => try w.print("__attribute__((ext_vector_type({d}))) ", .{vector.len}),
                 }
                 _ = try vector.elem.printPrologue(comp, desugar, w);
             },
@@ -1666,6 +1674,7 @@ pub const QualType = bitpack struct(u32) {
                     .generic => "vector",
                     .neon => "neon_vector",
                     .neon_poly => "neon_polyvector",
+                    .ext_vector_type => "ext_vector_type",
                 };
                 try w.print("{s}({d}, ", .{ kind, vector.len });
                 try vector.elem.dump(comp, w);
@@ -1951,6 +1960,7 @@ pub const Type = union(enum) {
             generic,
             neon,
             neon_poly,
+            ext_vector_type,
         };
 
         pub fn eql(a: Vector, b: Vector, comp: *const Compilation, check_kind: bool) bool {
@@ -2042,6 +2052,91 @@ pub const Type = union(enum) {
             }
             return false;
         }
+
+        pub const Iterator = struct {
+            record: Record,
+            comp: *const Compilation,
+            is_union: bool,
+            field_i: usize = 0,
+            bitfield_start_offset: ?usize = null,
+            bitfield_max_offset: usize = undefined,
+            seen_union_bitfield: bool = false,
+
+            pub const Item = union(enum) {
+                field: Field,
+                bitfield_start: usize,
+                bitfield_end,
+            };
+
+            pub fn next(it: *Iterator) ?Item {
+                // Union bitfields are separate.
+                if (it.seen_union_bitfield) {
+                    it.bitfield_start_offset = null;
+                    it.seen_union_bitfield = false;
+                    return .bitfield_end;
+                }
+
+                if (it.field_i >= it.record.fields.len) {
+                    // Add bitfield end marker before end of fields.
+                    if (it.bitfield_start_offset != null) {
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    }
+                    return null;
+                }
+                const field = it.record.fields[it.field_i];
+                const opt_width = field.bit_width.unpack();
+
+                if (it.bitfield_start_offset) |prev_end| {
+                    const width = opt_width orelse {
+                        // Non-bitfield after bitfields.
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    };
+
+                    // :0 field ends the current bitfield.
+                    if (width == 0) {
+                        it.field_i += 1;
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    }
+
+                    // If this field's offset is greater than the maximum
+                    // of the current one, it is in a separate bitfield.
+                    if (field.layout.offset_bits > it.bitfield_max_offset) {
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    }
+
+                    // If this field doesn't start after the previous one
+                    // they are in separate bitfields.
+                    if (field.layout.offset_bits != prev_end) {
+                        it.bitfield_start_offset = null;
+                        return .bitfield_end;
+                    }
+                    it.bitfield_start_offset = field.layout.offset_bits + width;
+
+                    // The union bitfield has been returned, next iteration add an end marker.
+                    if (it.is_union) {
+                        it.seen_union_bitfield = true;
+                    }
+                } else if (opt_width) |_| {
+                    // Bitfield after non-bitfield starts a new one.
+                    it.bitfield_start_offset = field.layout.offset_bits;
+
+                    const field_size = field.qt.bitSizeof(it.comp);
+                    it.bitfield_max_offset = field.layout.offset_bits + field_size;
+                    return .{ .bitfield_start = field_size };
+                }
+
+                it.field_i += 1;
+                return .{ .field = field };
+            }
+        };
+
+        pub fn iterateFields(record: Record, comp: *const Compilation, is_union: bool) Iterator {
+            return .{ .record = record, .comp = comp, .is_union = is_union };
+        }
     };
 
     pub const Enum = struct {
@@ -2103,7 +2198,7 @@ intptr: QualType = .invalid,
 int16: QualType = .invalid,
 int64: QualType = .invalid,
 
-pub fn deinit(ts: *TypeStore, gpa: std.mem.Allocator) void {
+pub fn deinit(ts: *TypeStore, gpa: Allocator) void {
     ts.types.deinit(gpa);
     ts.extra.deinit(gpa);
     ts.anon_name_arena.promote(gpa).deinit();
@@ -2111,11 +2206,11 @@ pub fn deinit(ts: *TypeStore, gpa: std.mem.Allocator) void {
     ts.* = undefined;
 }
 
-pub fn put(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type) !QualType {
+pub fn put(ts: *TypeStore, gpa: Allocator, ty: Type) Allocator.Error!QualType {
     return .{ ._index = try ts.putExtra(gpa, ty) };
 }
 
-pub fn putExtra(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type) !Index {
+pub fn putExtra(ts: *TypeStore, gpa: Allocator, ty: Type) Allocator.Error!Index {
     switch (ty) {
         .void => return .void,
         .bool => return .bool,
@@ -2188,7 +2283,7 @@ pub fn setFuncReturnType(ts: *TypeStore, func_qt: QualType, return_qt: QualType)
     ts.types.set(index, repr);
 }
 
-pub fn set(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type, index: usize) !void {
+pub fn set(ts: *TypeStore, gpa: Allocator, ty: Type, index: usize) Allocator.Error!void {
     var repr: Repr = undefined;
     switch (ty) {
         .void => unreachable,
@@ -2321,6 +2416,7 @@ pub fn set(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type, index: usize) !void
                 .generic => .vector,
                 .neon => .vector_neon,
                 .neon_poly => .vector_neon_poly,
+                .ext_vector_type => .vector_ext_vector_type,
             };
             repr.data[0] = @bitCast(vector.elem);
             repr.data[1] = vector.len;
@@ -2421,7 +2517,7 @@ pub fn set(ts: *TypeStore, gpa: std.mem.Allocator, ty: Type, index: usize) !void
     ts.types.set(index, repr);
 }
 
-pub fn initNamedTypes(ts: *TypeStore, comp: *Compilation) !void {
+pub fn initNamedTypes(ts: *TypeStore, comp: *Compilation) Allocator.Error!void {
     const os = comp.target.os.tag;
     const arch = comp.target.cpu.arch;
     ts.wchar = switch (os) {
@@ -2822,6 +2918,104 @@ fn generateVaListType(ts: *TypeStore, comp: *Compilation) !QualType {
     } });
 }
 
+pub fn dumpLayouts(comp: *const Compilation, term: std.Io.Terminal) std.Io.Terminal.SetColorError!void {
+    const TYPE = std.Io.Terminal.Color.bright_magenta;
+    const TAG = std.Io.Terminal.Color.bright_cyan;
+    const NAME = std.Io.Terminal.Color.bright_red;
+    const LITERAL = std.Io.Terminal.Color.bright_green;
+    const ATTRIBUTE = std.Io.Terminal.Color.bright_yellow;
+    const pad = struct {
+        fn pad(w: *std.Io.Writer, start: usize, to: usize) !void {
+            const end = w.buffered().len;
+            if (end < start) {
+                try w.writeByte(' ');
+                return;
+            }
+            const len = end - start;
+            try w.splatByteAll(' ', (to -| len) + 1);
+        }
+    }.pad;
+    const w = term.writer;
+
+    for (comp.type_store.types.items(.tag), 0..) |tag, i| {
+        if (tag != .@"struct" and tag != .@"union") continue;
+        const qt: QualType = .{ ._index = @fromBackingInt(@intCast(i)) };
+        const record = qt.getRecord(comp).?;
+        const layout = record.layout.?;
+
+        try term.setColor(TAG);
+        try w.print("{t} ", .{tag});
+
+        try term.setColor(NAME);
+        try w.print("{s} ", .{record.name.lookup(comp)});
+
+        try term.setColor(.reset);
+        try w.writeAll("size(");
+        try term.setColor(LITERAL);
+        try w.print("{d}", .{layout.size_bits / 8});
+        try term.setColor(.reset);
+        try w.writeAll(") align(field: ");
+        try term.setColor(LITERAL);
+        try w.print("{d}", .{layout.field_alignment_bits / 8});
+        try term.setColor(.reset);
+        try w.writeAll(", ptr: ");
+        try term.setColor(LITERAL);
+        try w.print("{d}", .{layout.pointer_alignment_bits / 8});
+        try term.setColor(.reset);
+        try w.writeAll(", required: ");
+        try term.setColor(LITERAL);
+        try w.print("{d}", .{layout.required_alignment_bits / 8});
+        try term.setColor(.reset);
+        try w.writeAll(")");
+
+        var it = record.iterateFields(comp, tag == .@"union");
+        while (it.next()) |item| {
+            const field = switch (item) {
+                .field => |f| f,
+                .bitfield_end => {
+                    try term.setColor(ATTRIBUTE);
+                    try w.writeAll("\n  }");
+                    continue;
+                },
+                .bitfield_start => |size| {
+                    try term.setColor(ATTRIBUTE);
+                    try w.print("\n  bitfield({d}) {{", .{size});
+                    continue;
+                },
+            };
+            {
+                try w.writeAll("\n    ");
+                try term.setColor(TYPE);
+                const start = w.buffered().len;
+                try field.qt.dump(comp, w);
+                try pad(w, start, 15);
+            }
+
+            {
+                try term.setColor(NAME);
+                const start = w.buffered().len;
+                try w.print("{s}", .{field.name.lookup(comp)});
+                try pad(w, start, 20);
+            }
+
+            try term.setColor(.reset);
+            try w.writeAll("size(");
+            try term.setColor(LITERAL);
+            try w.print("{d:>3}", .{field.layout.size_bits});
+            try term.setColor(.reset);
+            try w.writeAll(" bits)\toffset(");
+            try term.setColor(LITERAL);
+            try w.print("{d:>3}", .{field.layout.offset_bits});
+            try term.setColor(.reset);
+            try w.writeAll(" bits)");
+        }
+
+        try term.setColor(.reset);
+        try w.writeAll("\n\n");
+    }
+    try w.flush();
+}
+
 /// An unfinished Type
 pub const Builder = struct {
     parser: *Parser,
@@ -3053,6 +3247,14 @@ pub const Builder = struct {
                 .complex_long_double => "_Complex long double",
                 .complex_float128 => "_Complex __float128",
 
+                .bit_int,
+                .sbit_int,
+                .ubit_int,
+                .complex_bit_int,
+                .complex_sbit_int,
+                .complex_ubit_int,
+                => "_BitInt",
+
                 else => null,
             };
         }
@@ -3233,7 +3435,7 @@ pub const Builder = struct {
         return b.finishQuals(qt);
     }
 
-    pub fn finishQuals(b: Builder, qt: QualType) !QualType {
+    pub fn finishQuals(b: Builder, qt: QualType) Parser.Error!QualType {
         if (qt.isInvalid()) return .invalid;
         const gpa = b.parser.comp.gpa;
         var result_qt = qt;
@@ -3328,7 +3530,7 @@ pub const Builder = struct {
         b.type = .{ .other = new };
     }
 
-    pub fn combineAtomic(b: *Builder, base_qt: QualType, source_tok: TokenIndex) !void {
+    pub fn combineAtomic(b: *Builder, base_qt: QualType, source_tok: TokenIndex) Parser.Error!void {
         if (b.atomic_type != null) return b.parser.err(source_tok, .cannot_combine_spec, .{"_Atomic"});
         if (b.typedef) return b.parser.err(source_tok, .cannot_combine_spec, .{"type-name"});
         if (b.typeof) return b.parser.err(source_tok, .cannot_combine_spec, .{"typeof"});
@@ -3354,7 +3556,7 @@ pub const Builder = struct {
         return true;
     }
 
-    pub fn combine(b: *Builder, new: Builder.Specifier, source_tok: TokenIndex) !void {
+    pub fn combine(b: *Builder, new: Builder.Specifier, source_tok: TokenIndex) Parser.Error!void {
         if (b.typeof) {
             return b.parser.err(source_tok, .cannot_combine_with_typeof, .{@tagName(new)});
         }

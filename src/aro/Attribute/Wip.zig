@@ -3,6 +3,7 @@ const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 
 const Attribute = @import("../Attribute.zig");
+const Compilation = @import("../Compilation.zig");
 const Diagnostic = @import("Diagnostic.zig");
 const Parser = @import("../Parser.zig");
 const Tree = @import("../Tree.zig");
@@ -73,7 +74,7 @@ pub fn deinit(wip: *Wip, gpa: Allocator) void {
     wip.* = undefined;
 }
 
-pub fn addKeyword(wip: *Wip, p: *const Parser, keyword: TokenIndex, args: []const Parser.Result) !void {
+pub fn addKeyword(wip: *Wip, p: *const Parser, keyword: TokenIndex, args: []const Parser.Result) Allocator.Error!void {
     const args_index = wip.args.items.len;
     const gpa = p.comp.gpa;
     try wip.args.appendSlice(gpa, args);
@@ -350,7 +351,7 @@ fn add(wip: *Wip, args: Attribute.Args) !void {
     try wip.applied.append(gpa, ref);
 }
 
-pub fn applyDeclAttrs(wip: *Wip, p: *Parser, decl: Tree.Node.Index, prev_decl: ?Tree.Node.Index) !void {
+pub fn applyDeclAttrs(wip: *Wip, p: *Parser, decl: Tree.Node.Index, prev_decl: ?Tree.Node.Index) Compilation.Error!void {
     return wip.applyDeclAttrsExtra(p, decl, decl.qt(&p.tree), prev_decl);
 }
 
@@ -360,7 +361,7 @@ pub fn applyDeclAttrsExtra(
     decl: Tree.Node.Index,
     qt: QualType,
     prev_decl: ?Tree.Node.Index,
-) !void {
+) Compilation.Error!void {
     wip.applied.items.len = 0;
     wip.current = .{
         .attr = undefined,
@@ -989,7 +990,7 @@ fn applyUnused(wip: *Wip) !void {
     try wip.add(.unused);
 }
 
-pub fn applyTypeAttrs(wip: *Wip, p: *Parser, qt: QualType) !QualType {
+pub fn applyTypeAttrs(wip: *Wip, p: *Parser, qt: QualType) Compilation.Error!QualType {
     wip.current = .{
         .attr = undefined,
         .qt = qt,
@@ -1039,9 +1040,12 @@ pub fn applyTypeAttrs(wip: *Wip, p: *Parser, qt: QualType) !QualType {
                 .riscv_vls_cc,
                 .vectorcall,
                 => try wip.applyCallingConvention(),
+                .ext_vector_type => {
+                    try wip.applyExtVectorType();
+                    attr.used_as_type_attr = true;
+                },
                 .address_space,
                 .arm_sve_vector_bits,
-                .ext_vector_type,
                 .matrix_type,
                 .noderef,
                 => {
@@ -1096,7 +1100,7 @@ fn applyVectorSize(wip: *Wip) !void {
 
     if (qt.isAuto()) {
         try wip.err(.invalid_vec_elem_ty, .{qt});
-        return error.ParsingFailed;
+        return;
     }
 
     const comp = wip.current.parser.comp;
@@ -1109,15 +1113,12 @@ fn applyVectorSize(wip: *Wip) !void {
             }
         }
         try wip.err(.invalid_vec_elem_ty, .{qt});
-        return error.ParsingFailed;
+        return;
     }
     if (qt.get(comp, .bit_int)) |bit_int| {
-        if (bit_int.bits < 8) {
-            try wip.err(.bit_int_vec_too_small, .{});
-            return error.ParsingFailed;
-        } else if (!std.math.isPowerOfTwo(bit_int.bits)) {
+        if (!std.math.isPowerOfTwo(bit_int.bits)) {
             try wip.err(.bit_int_vec_not_pow2, .{});
-            return error.ParsingFailed;
+            return;
         }
     }
 
@@ -1140,7 +1141,7 @@ fn applyNeonVector(wip: *Wip, kind: Type.Vector.Kind) !void {
 
     if (qt.isAuto()) {
         try wip.err(.invalid_vec_elem_ty, .{qt});
-        return error.ParsingFailed;
+        return;
     }
 
     const comp = wip.current.parser.comp;
@@ -1381,7 +1382,44 @@ fn applyNullability(wip: *Wip) !void {
     }
 }
 
-pub fn applyStmtAttrs(wip: *Wip, p: *Parser, stmt: Tree.Node.Index) !void {
+fn applyExtVectorType(wip: *Wip) !void {
+    const qt = wip.current.qt;
+    if (qt.isInvalid()) return;
+    if (try wip.argCount(1)) return;
+
+    if (qt.isAuto()) {
+        try wip.err(.invalid_vec_elem_ty, .{qt});
+        return;
+    }
+
+    const comp = wip.current.parser.comp;
+
+    const scalar_kind = qt.scalarKind(comp);
+    if (scalar_kind != .int and scalar_kind != .float) {
+        try wip.err(.invalid_vec_elem_ty, .{qt});
+        return;
+    }
+    if (qt.get(comp, .bit_int)) |bit_int| {
+        if (!std.math.isPowerOfTwo(bit_int.bits)) {
+            try wip.err(.bit_int_vec_not_pow2, .{});
+            return;
+        }
+    }
+
+    const elem_count = (try wip.arg(u32)) orelse return;
+    if (elem_count == 0) {
+        try wip.err(.invalid_ext_vector_type_size, .{});
+        return;
+    }
+
+    wip.current.qt = try comp.type_store.put(comp.gpa, .{ .vector = .{
+        .elem = qt,
+        .len = elem_count,
+        .kind = .ext_vector_type,
+    } });
+}
+
+pub fn applyStmtAttrs(wip: *Wip, p: *Parser, stmt: Tree.Node.Index) Compilation.Error!void {
     wip.applied.items.len = 0;
     wip.current = .{
         .attr = undefined,

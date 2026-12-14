@@ -53,7 +53,7 @@ pub const Kind = enum {
 
     /// Should only be called for string literals. Determines the result kind of two adjacent string
     /// literals
-    pub fn concat(self: Kind, other: Kind) !Kind {
+    pub fn concat(self: Kind, other: Kind) error{CannotConcat}!Kind {
         if (self == .unterminated or other == .unterminated) return .unterminated;
         if (self == other) return self; // can always concat with own kind
         if (self == .char) return other; // char + X -> X
@@ -154,7 +154,7 @@ pub const Ascii = struct {
         return .{ .val = @intCast(val) };
     }
 
-    pub fn format(ctx: Ascii, w: *std.Io.Writer, fmt: []const u8) !usize {
+    pub fn format(ctx: Ascii, w: *std.Io.Writer, fmt: []const u8) std.Io.Writer.Error!usize {
         const i = Diagnostics.templateIndex(w, fmt, "{c}");
         if (std.ascii.isPrint(ctx.val)) {
             try w.writeByte(ctx.val);
@@ -189,7 +189,7 @@ pub const Parser = struct {
         signed: i32,
     };
 
-    pub fn parse(p: *Parser) !Result {
+    pub fn parse(p: *Parser) Compilation.Error!Result {
         if (p.kind == .utf_8 and !p.comp.langopts.standard.atLeast(.c23)) {
             try p.warn(.u8_char_lit, .{});
         }
@@ -401,7 +401,7 @@ pub const Parser = struct {
         // };
     };
 
-    pub fn err(p: *Parser, diagnostic: Diagnostic, args: anytype) !void {
+    pub fn err(p: *Parser, diagnostic: Diagnostic, args: anytype) Compilation.Error!void {
         defer p.offset = 0;
         if (p.errored) return;
         defer p.errored = true;
@@ -431,7 +431,7 @@ pub const Parser = struct {
         }, p.expansion_locs, true);
     }
 
-    pub fn next(p: *Parser) !?Item {
+    pub fn next(p: *Parser) Compilation.Error!?Item {
         if (p.i >= p.literal.len) return null;
 
         const start = p.i;

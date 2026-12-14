@@ -21,7 +21,7 @@ pub fn deinit(self: *GCCDetector) void {
     if (!self.is_valid) return;
 }
 
-pub fn appendToolPath(self: *const GCCDetector, tc: *Toolchain) !void {
+pub fn appendToolPath(self: *const GCCDetector, tc: *Toolchain) std.mem.Allocator.Error!void {
     if (!self.is_valid) return;
     return tc.addPathFromComponents(&.{
         self.parent_lib_path,
@@ -389,7 +389,7 @@ fn collectLibDirsAndTriples(
     }
 }
 
-pub fn discover(self: *GCCDetector, tc: *Toolchain) !void {
+pub fn discover(self: *GCCDetector, tc: *Toolchain) Toolchain.DiscoverError!void {
     var path_buf: [std.fs.max_path_bytes]u8 = undefined;
     var fib = std.heap.FixedBufferAllocator.init(&path_buf);
 

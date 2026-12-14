@@ -15,7 +15,7 @@ distro: Distro.Tag = .unknown,
 extra_opts: std.ArrayList([]const u8) = .empty,
 gcc_detector: GCCDetector = .{},
 
-pub fn discover(self: *Linux, tc: *Toolchain) !void {
+pub fn discover(self: *Linux, tc: *Toolchain) Toolchain.DiscoverError!void {
     self.distro = Distro.detect(tc.getTarget(), tc);
     try self.gcc_detector.discover(tc);
     tc.selected_multilib = self.gcc_detector.selected;
@@ -364,7 +364,7 @@ fn getOSLibDir(target: *const Target) []const u8 {
     return "lib64";
 }
 
-pub fn defineSystemIncludes(self: *const Linux, tc: *const Toolchain, includes: *std.ArrayList(Compilation.Include)) !void {
+pub fn defineSystemIncludes(self: *const Linux, tc: *const Toolchain, includes: *std.ArrayList(Compilation.Include)) Compilation.Error!void {
     if (tc.opts.nostdinc) return;
 
     const comp = tc.comp;

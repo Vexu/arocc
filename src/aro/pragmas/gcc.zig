@@ -55,7 +55,7 @@ fn afterParse(pragma: *Pragma, comp: *Compilation) void {
     self.state_stack.items.len = 0;
 }
 
-pub fn init(allocator: mem.Allocator) !*Pragma {
+pub fn init(allocator: mem.Allocator) mem.Allocator.Error!*Pragma {
     var gcc = try allocator.create(GCC);
     gcc.* = .{};
     return &gcc.pragma;

@@ -24,6 +24,8 @@ _Static_assert(sizeof(_BitInt(65535)) == 8192, "");
 
 _Complex _BitInt(34) complex_bitint;
 
+_BitInt(0) int invalid_combine;
+
 /** manifest:
 syntax
 args = -std=c17 -Wpedantic
@@ -37,4 +39,6 @@ _BitInt.c:15:16: warning: '_BitInt' suffix for literals is a C23 extension [-Wc2
 _BitInt.c:16:25: warning: '_BitInt' suffix for literals is a C23 extension [-Wc23-extensions]
 _BitInt.c:20:10: error: expected ';', found 'a character literal'
 _BitInt.c:25:1: error: '_Complex _BitInt' is invalid
+_BitInt.c:27:12: error: cannot combine with previous '_BitInt' specifier
+_BitInt.c:27:1: error: signed _BitInt must have a bit size of at least 2
 */

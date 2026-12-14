@@ -1,4 +1,5 @@
 const std = @import("std");
+const Allocator = std.mem.Allocator;
 
 const Interner = @import("backend").Interner;
 
@@ -108,7 +109,7 @@ pub const TokenWithExpansionLocs = struct {
         return locs[0..i];
     }
 
-    pub fn addExpansionLocation(tok: *TokenWithExpansionLocs, gpa: std.mem.Allocator, new: []const Source.Location) !void {
+    pub fn addExpansionLocation(tok: *TokenWithExpansionLocs, gpa: Allocator, new: []const Source.Location) Allocator.Error!void {
         if (new.len == 0 or tok.id == .whitespace or tok.id == .macro_ws or tok.id == .placemarker) return;
         var list: std.ArrayList(Source.Location) = .empty;
         defer {
@@ -152,7 +153,7 @@ pub const TokenWithExpansionLocs = struct {
         }
     }
 
-    pub fn free(expansion_locs: ?[*]Source.Location, gpa: std.mem.Allocator) void {
+    pub fn free(expansion_locs: ?[*]Source.Location, gpa: Allocator) void {
         const locs = expansion_locs orelse return;
         var i: usize = 0;
         while (locs[i].id.index != .unused) : (i += 1) {}
@@ -160,14 +161,14 @@ pub const TokenWithExpansionLocs = struct {
         gpa.free(locs[0 .. i + 1]);
     }
 
-    pub fn dupe(tok: TokenWithExpansionLocs, gpa: std.mem.Allocator) !TokenWithExpansionLocs {
+    pub fn dupe(tok: TokenWithExpansionLocs, gpa: Allocator) Allocator.Error!TokenWithExpansionLocs {
         var copy = tok;
         copy.expansion_locs = null;
         try copy.addExpansionLocation(gpa, tok.expansionSlice());
         return copy;
     }
 
-    pub fn checkMsEof(tok: TokenWithExpansionLocs, source: Source, comp: *Compilation) !void {
+    pub fn checkMsEof(tok: TokenWithExpansionLocs, source: Source, comp: *Compilation) Compilation.Error!void {
         std.debug.assert(tok.id == .eof);
         if (source.buf.len > tok.loc.byte_offset and source.buf[tok.loc.byte_offset] == 0x1A) {
             const diagnostic: Compilation.Diagnostic = .ctrl_z_eof;
@@ -2316,13 +2317,13 @@ pub const Node = union(enum) {
     }
 };
 
-pub fn addNode(tree: *Tree, node: Node) !Node.Index {
+pub fn addNode(tree: *Tree, node: Node) Allocator.Error!Node.Index {
     const index = try tree.nodes.addOne(tree.comp.gpa);
     try tree.setNode(node, index);
     return @fromBackingInt(@intCast(index));
 }
 
-pub fn setNode(tree: *Tree, node: Node, index: usize) !void {
+pub fn setNode(tree: *Tree, node: Node, index: usize) Allocator.Error!void {
     var repr: Node.Repr = undefined;
     switch (node) {
         .empty_decl => |empty| {

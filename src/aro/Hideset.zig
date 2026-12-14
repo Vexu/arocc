@@ -95,7 +95,7 @@ pub fn get(self: *const Hideset, loc: Source.Location) Index {
     return self.map.get(Identifier.fromLocation(loc)) orelse .none;
 }
 
-pub fn put(self: *Hideset, loc: Source.Location, value: Index) !void {
+pub fn put(self: *Hideset, loc: Source.Location, value: Index) Allocator.Error!void {
     try self.map.put(self.comp.gpa, Identifier.fromLocation(loc), value);
 }
 
@@ -116,14 +116,14 @@ fn createNodeAssumeCapacityExtra(self: *Hideset, identifier: Identifier, next: I
 }
 
 /// Create a new list with `identifier` at the front followed by `tail`
-pub fn prepend(self: *Hideset, loc: Source.Location, length: u32, tail: Index) !Index {
+pub fn prepend(self: *Hideset, loc: Source.Location, length: u32, tail: Index) Allocator.Error!Index {
     const new_idx = self.linked_list.len;
     try self.linked_list.append(self.comp.gpa, .{ .identifier = Identifier.fromLocation(loc), .next = tail, .len = length });
     return @fromBackingInt(@intCast(new_idx));
 }
 
 /// Attach elements of `b` to the front of `a` (if they're not in `a`)
-pub fn @"union"(self: *Hideset, a: Index, b: Index) !Index {
+pub fn @"union"(self: *Hideset, a: Index, b: Index) Allocator.Error!Index {
     if (a == .none) return b;
     if (b == .none) return a;
     self.tmp_map.clearRetainingCapacity();
@@ -166,7 +166,7 @@ fn len(self: *const Hideset, list: Index) usize {
     return count;
 }
 
-pub fn intersection(self: *Hideset, a: Index, b: Index) !Index {
+pub fn intersection(self: *Hideset, a: Index, b: Index) Allocator.Error!Index {
     if (a == .none or b == .none) return .none;
     self.tmp_map.clearRetainingCapacity();
 

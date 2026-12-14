@@ -69,6 +69,7 @@ verbose_pp: bool = false,
 verbose_ir: bool = false,
 verbose_linker_args: bool = false,
 verbose_search_path: bool = false,
+verbose_layout: bool = false,
 apple_kext: bool = false,
 mkernel: bool = false,
 mabicalls: ?bool = null,
@@ -259,6 +260,7 @@ pub const usage =
     \\  --verbose-pp            Dump preprocessor state
     \\  --verbose-ir            Dump ir to stdout
     \\  --verbose-linker-args   Dump linker args to stdout
+    \\  --verbose-layout        Dump record layouts to stdout
     \\
     \\
 ;
@@ -737,6 +739,8 @@ pub fn parseArgs(
                 d.verbose_ir = true;
             } else if (mem.eql(u8, arg, "--verbose-linker-args")) {
                 d.verbose_linker_args = true;
+            } else if (mem.eql(u8, arg, "--verbose-layout")) {
+                d.verbose_layout = true;
             } else if (mem.eql(u8, arg, "-C") or mem.eql(u8, arg, "--comments")) {
                 d.comp.langopts.preserve_comments = true;
                 comment_arg = arg;
@@ -1378,7 +1382,7 @@ fn getOutFileName(d: *Driver, source: Source, buf: *[std.fs.max_name_bytes]u8) !
 
 fn invokeAssembler(d: *Driver, tc: *Toolchain, input_path: []const u8, output_path: []const u8) !void {
     var assembler_path_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const assembler_path = try tc.getAssemblerPath(&assembler_path_buf);
+    const assembler_path = tc.getAssemblerPath(&assembler_path_buf);
     const argv = [_][]const u8{ assembler_path, input_path, "-o", output_path };
 
     var child = std.process.spawn(d.comp.io, .{
@@ -1503,6 +1507,16 @@ fn processSource(
         tree.dump(.{
             .mode = try d.detectMode(stdout.file),
             .writer = &stdout.interface,
+            .style = .{},
+        }) catch {};
+    }
+
+    if (d.verbose_layout) {
+        var stdout = std.Io.File.stdout().writer(io, &writer_buf);
+        comp.dumpRecordLayouts(.{
+            .mode = try d.detectMode(stdout.file),
+            .writer = &stdout.interface,
+            .style = .{},
         }) catch {};
     }
 
@@ -1577,6 +1591,7 @@ fn processSource(
             ir.dump(gpa, .{
                 .mode = try d.detectMode(stdout.file),
                 .writer = &stdout.interface,
+                .style = .{},
             }) catch {};
         }
 

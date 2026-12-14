@@ -614,7 +614,7 @@ fn addMessage(d: *Diagnostics, msg: Message) Compilation.Error!void {
                 if (!mem.eql(u8, prev_location.path, location.path)) break :details true;
                 break :details false;
             };
-            msg.write(.{ .mode = mode, .writer = ctx.writer }, details) catch {
+            msg.write(.{ .mode = mode, .writer = ctx.writer, .style = .{} }, details) catch {
                 return error.FatalError;
             };
             ctx.prev_location = msg.location;

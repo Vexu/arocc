@@ -3,6 +3,7 @@ const mem = std.mem;
 const Allocator = mem.Allocator;
 const assert = std.debug.assert;
 const big = std.math.big;
+const Io = std.Io;
 
 const Attribute = @import("Attribute.zig");
 const Builtins = @import("Builtins.zig");
@@ -254,7 +255,7 @@ fn checkIdentifierCodepointWarnings(p: *Parser, codepoint: u21, loc: Source.Loca
     const prev_total = p.diagnostics.total;
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, p.comp.gpa);
-    var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
+    var allocating: Io.Writer.Allocating = .init(bfa.allocator());
     defer allocating.deinit();
 
     if (!char_info.isC99IdChar(codepoint)) {
@@ -471,7 +472,7 @@ pub fn err(p: *Parser, tok_i: TokenIndex, diagnostic: Diagnostic, args: anytype)
 
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, p.comp.gpa);
-    var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
+    var allocating: Io.Writer.Allocating = .init(bfa.allocator());
     defer allocating.deinit();
 
     p.formatArgs(&allocating.writer, diagnostic.fmt, args) catch return error.OutOfMemory;
@@ -493,7 +494,7 @@ pub fn err(p: *Parser, tok_i: TokenIndex, diagnostic: Diagnostic, args: anytype)
     }, p.pp.expansionSlice(tok_i), true);
 }
 
-fn formatArgs(p: *Parser, w: *std.Io.Writer, fmt: []const u8, args: anytype) !void {
+fn formatArgs(p: *Parser, w: *Io.Writer, fmt: []const u8, args: anytype) !void {
     var i: usize = 0;
     inline for (comptime std.meta.fieldNames(@TypeOf(args))) |arg_name| {
         const arg = @field(args, arg_name);
@@ -521,13 +522,13 @@ fn formatArgs(p: *Parser, w: *std.Io.Writer, fmt: []const u8, args: anytype) !vo
     try w.writeAll(fmt[i..]);
 }
 
-fn formatTokenId(w: *std.Io.Writer, fmt: []const u8, tok_id: Tree.Token.Id) !usize {
+fn formatTokenId(w: *Io.Writer, fmt: []const u8, tok_id: Tree.Token.Id) !usize {
     const i = Diagnostics.templateIndex(w, fmt, "{tok_id}");
     try w.writeAll(tok_id.symbol());
     return i;
 }
 
-fn formatQualType(p: *Parser, w: *std.Io.Writer, fmt: []const u8, qt: QualType) !usize {
+fn formatQualType(p: *Parser, w: *Io.Writer, fmt: []const u8, qt: QualType) !usize {
     const i = Diagnostics.templateIndex(w, fmt, "{qt}");
     try w.writeByte('\'');
     try qt.print(p.comp, w);
@@ -546,7 +547,7 @@ fn formatQualType(p: *Parser, w: *std.Io.Writer, fmt: []const u8, qt: QualType) 
     return i;
 }
 
-fn formatResult(p: *Parser, w: *std.Io.Writer, fmt: []const u8, res: Result) !usize {
+fn formatResult(p: *Parser, w: *Io.Writer, fmt: []const u8, res: Result) !usize {
     const i = Diagnostics.templateIndex(w, fmt, "{value}");
     switch (res.val.opt_ref) {
         .none => try w.writeAll("(none)"),
@@ -562,7 +563,7 @@ fn formatResult(p: *Parser, w: *std.Io.Writer, fmt: []const u8, res: Result) !us
     return i;
 }
 
-fn formatAttributeName(w: *std.Io.Writer, fmt: []const u8, attr: anytype) !usize {
+fn formatAttributeName(w: *Io.Writer, fmt: []const u8, attr: anytype) !usize {
     const i = Diagnostics.templateIndex(w, fmt, "{at}");
 
     try w.writeByte('\'');
@@ -585,7 +586,7 @@ const Normalized = struct {
         return .{ .str = str };
     }
 
-    pub fn format(ctx: Normalized, w: *std.Io.Writer, fmt: []const u8) !usize {
+    pub fn format(ctx: Normalized, w: *Io.Writer, fmt: []const u8) Io.Writer.Error!usize {
         const i = Diagnostics.templateIndex(w, fmt, "{normalized}");
         var it: std.unicode.Utf8Iterator = .{
             .bytes = ctx.str,
@@ -619,7 +620,7 @@ const Codepoint = struct {
         return .{ .codepoint = codepoint };
     }
 
-    pub fn format(ctx: Codepoint, w: *std.Io.Writer, fmt: []const u8) !usize {
+    pub fn format(ctx: Codepoint, w: *Io.Writer, fmt: []const u8) Io.Writer.Error!usize {
         const i = Diagnostics.templateIndex(w, fmt, "{codepoint}");
         try w.print("{X:0>4}", .{ctx.codepoint});
         return i;
@@ -633,7 +634,7 @@ const Escaped = struct {
         return .{ .str = str };
     }
 
-    pub fn format(ctx: Escaped, w: *std.Io.Writer, fmt: []const u8) !usize {
+    pub fn format(ctx: Escaped, w: *Io.Writer, fmt: []const u8) Io.Writer.Error!usize {
         const i = Diagnostics.templateIndex(w, fmt, "{s}");
         try std.zig.stringEscape(ctx.str, w);
         return i;
@@ -649,7 +650,7 @@ pub fn Choices(comptime E: type) type {
             return .{ .choices = choices, .quote = quote };
         }
 
-        pub fn format(ctx: @This(), w: *std.Io.Writer, fmt: []const u8) !usize {
+        pub fn format(ctx: @This(), w: *Io.Writer, fmt: []const u8) Io.Writer.Error!usize {
             const i = Diagnostics.templateIndex(w, fmt, "{choices}");
 
             for (ctx.choices, 0..) |choice, choice_i| {
@@ -681,7 +682,7 @@ pub const ChoicesStr = struct {
         return .{ .choices = choices, .quote = quote };
     }
 
-    pub fn format(ctx: @This(), w: *std.Io.Writer, fmt: []const u8) !usize {
+    pub fn format(ctx: @This(), w: *Io.Writer, fmt: []const u8) Io.Writer.Error!usize {
         const i = Diagnostics.templateIndex(w, fmt, "{choices}");
 
         for (ctx.choices, 0..) |choice, choice_i| {
@@ -705,17 +706,7 @@ pub fn todo(p: *Parser, msg: []const u8) Error {
     return error.ParsingFailed;
 }
 
-pub fn removeNull(p: *Parser, str: Value) !Value {
-    const strings_top = p.strings.items.len;
-    defer p.strings.items.len = strings_top;
-    {
-        const bytes = p.comp.interner.get(str.ref()).bytes;
-        try p.strings.appendSlice(p.comp.gpa, bytes[0 .. bytes.len - 1]);
-    }
-    return Value.intern(p.comp, .{ .bytes = p.strings.items[strings_top..] });
-}
-
-pub fn errValueChanged(p: *Parser, tok_i: TokenIndex, diagnostic: Diagnostic, res: Result, old_val: Value, int_qt: QualType) !void {
+pub fn errValueChanged(p: *Parser, tok_i: TokenIndex, diagnostic: Diagnostic, res: Result, old_val: Value, int_qt: QualType) Compilation.Error!void {
     const zero_str = if (res.val.isZero(p.comp)) "non-zero " else "";
     const old_res: Result = .{
         .node = undefined,
@@ -765,7 +756,7 @@ fn codegenDiagnostic(p: *Parser, usage_tok: TokenIndex, diagnostic: Diagnostic, 
 
     var bfa_buf: [1024]u8 align(4) = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, p.comp.gpa);
-    var allocating: std.Io.Writer.Allocating = .initAligned(bfa.allocator(), .of(u32));
+    var allocating: Io.Writer.Allocating = .initAligned(bfa.allocator(), .of(u32));
     defer allocating.deinit();
 
     p.formatArgs(&allocating.writer, diagnostic.fmt, args) catch return error.OutOfMemory;
@@ -1832,7 +1823,7 @@ const StaticAsssertMessage = struct {
     req_end: u32,
 };
 
-fn staticAssertMessage(p: *Parser, cond: Node.Index, maybe_message: ?Result, allocating: *std.Io.Writer.Allocating) !StaticAsssertMessage {
+fn staticAssertMessage(p: *Parser, cond: Node.Index, maybe_message: ?Result, allocating: *Io.Writer.Allocating) !StaticAsssertMessage {
     const w = &allocating.writer;
 
     try w.writeAll(" due to requirement '");
@@ -1872,7 +1863,7 @@ fn staticAssertEvaluationNote(p: *Parser, node: Node.Index, requirement: []const
     };
     var note_bfa_buf: [1024]u8 = undefined;
     var note_bfa: std.heap.BufferFirstAllocator = .init(&note_bfa_buf, p.comp.gpa);
-    var note_allocating: std.Io.Writer.Allocating = .init(note_bfa.allocator());
+    var note_allocating: Io.Writer.Allocating = .init(note_bfa.allocator());
     defer note_allocating.deinit();
 
     const lhs_val = p.tree.value_map.get(bin.lhs) orelse return;
@@ -1945,7 +1936,7 @@ fn staticAssert(p: *Parser) Error!bool {
         if (!res.val.toBool(p.comp)) {
             var bfa_buf: [1024]u8 = undefined;
             var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, gpa);
-            var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
+            var allocating: Io.Writer.Allocating = .init(bfa.allocator());
             defer allocating.deinit();
 
             const message = p.staticAssertMessage(res.node, str, &allocating) catch return error.OutOfMemory;
@@ -5648,7 +5639,6 @@ fn assembly(p: *Parser, kind: enum { global, decl_label, stmt }) Error!?Node.Ind
     const res = switch (kind) {
         .decl_label => blk: {
             const asm_str = try p.asmStr();
-            // const str = try p.removeNull(asm_str.val);
 
             try p.wip_attrs.addKeyword(p, asm_tok, &.{asm_str});
             break :blk asm_str.node;
@@ -10359,7 +10349,7 @@ fn checkARMExclusive(
         if (!supported) {
             // "1, 2, 4 or 8" is max 12 bytes
             var buf: [12]u8 = undefined;
-            var writer: std.Io.Writer = .fixed(&buf);
+            var writer: Io.Writer = .fixed(&buf);
             const sizes: [4]u4 = .{ ArmLdrex.b_int, ArmLdrex.h_int, ArmLdrex.w_int, ArmLdrex.d_int };
             for (sizes) |size| {
                 if (mask & size != 0) {
@@ -11081,7 +11071,7 @@ fn primaryExpr(p: *Parser, eval: bool) Error!?Result {
             } else if (p.func.qt) |func_qt| {
                 var bfa_buf: [1024]u8 = undefined;
                 var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, gpa);
-                var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
+                var allocating: Io.Writer.Allocating = .init(bfa.allocator());
                 defer allocating.deinit();
 
                 func_qt.printNamed(p.tokSlice(p.func.name), p.comp, &allocating.writer) catch return error.OutOfMemory;
@@ -11574,7 +11564,7 @@ fn bitInt(p: *Parser, base: u8, buf: []const u8, suffix: number_literal.Suffix, 
 
 /// Using an explicit `tok_i` parameter instead of `p.tok_i` makes it easier
 /// to parse numbers in pragma handlers.
-pub fn parseNumberToken(p: *Parser, num: TokenIndex) !Result {
+pub fn parseNumberToken(p: *Parser, num: TokenIndex) Error!Result {
     var number_literal_parser: number_literal.Parser = .{
         .comp = p.comp,
         .literal = p.tokSlice(num),

@@ -40,7 +40,7 @@ pub fn deinit(il: *InitList, gpa: Allocator) void {
 }
 
 /// Find item at index, create new if one does not exist.
-pub fn find(il: *InitList, gpa: Allocator, index: u64) !*InitList {
+pub fn find(il: *InitList, gpa: Allocator, index: u64) Allocator.Error!*InitList {
     const items = il.list.items;
     var left: usize = 0;
     var right: usize = items.len;

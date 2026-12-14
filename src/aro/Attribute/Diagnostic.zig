@@ -103,11 +103,6 @@ pub const invalid_vec_elem_ty: Diagnostic = .{
     .kind = .@"error",
 };
 
-pub const bit_int_vec_too_small: Diagnostic = .{
-    .fmt = "'_BitInt' vector element width must be at least as wide as 'CHAR_BIT'",
-    .kind = .@"error",
-};
-
 pub const bit_int_vec_not_pow2: Diagnostic = .{
     .fmt = "'_BitInt' vector element width must be a power of 2",
     .kind = .@"error",
@@ -335,5 +330,11 @@ pub const invalid_weak: Diagnostic = .{
 
 pub const invalid_selectany: Diagnostic = .{
     .fmt = "{at} can only be applied to data items with external linkage",
+    .kind = .@"error",
+};
+
+// ext_vector_type
+pub const invalid_ext_vector_type_size: Diagnostic = .{
+    .fmt = "empty vector not allowed",
     .kind = .@"error",
 };
