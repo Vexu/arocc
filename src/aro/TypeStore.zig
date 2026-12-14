@@ -2058,13 +2058,13 @@ pub const Type = union(enum) {
             comp: *const Compilation,
             is_union: bool,
             field_i: usize = 0,
-            bitfield_start_offset: ?usize = null,
-            bitfield_max_offset: usize = undefined,
+            bitfield_start_offset: ?u64 = null,
+            bitfield_max_offset: u64 = undefined,
             seen_union_bitfield: bool = false,
 
             pub const Item = union(enum) {
                 field: Field,
-                bitfield_start: usize,
+                bitfield_start: u64,
                 bitfield_end,
             };
 
@@ -2103,7 +2103,7 @@ pub const Type = union(enum) {
 
                     // If this field's offset is greater than the maximum
                     // of the current one, it is in a separate bitfield.
-                    if (field.layout.offset_bits > it.bitfield_max_offset) {
+                    if (field.layout.offset_bits >= it.bitfield_max_offset) {
                         it.bitfield_start_offset = null;
                         return .bitfield_end;
                     }
@@ -2124,6 +2124,7 @@ pub const Type = union(enum) {
                     // Bitfield after non-bitfield starts a new one.
                     it.bitfield_start_offset = field.layout.offset_bits;
 
+                    // TODO _BitInt bitfields are weird
                     const field_size = field.qt.bitSizeof(it.comp);
                     it.bitfield_max_offset = field.layout.offset_bits + field_size;
                     return .{ .bitfield_start = field_size };
