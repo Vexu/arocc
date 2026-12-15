@@ -82,7 +82,7 @@ const Sdk = union(enum) {
             try tc.err("{s} stopped unexpectedly: {f}\n{s}", .{ pretty_cmd, result.term, result.stderr });
             return null;
         } else if (result.term.exited != 0) {
-            try tc.err("{s} exited with exit code {t}\n{s}", .{ pretty_cmd, result.term.exited, result.stderr });
+            try tc.err("{s} exited with exit code {d}\n{s}", .{ pretty_cmd, result.term.exited, result.stderr });
             return null;
         } else if (result.stderr.len > 0) {
             try tc.err("{s} stderr:\n{s}", .{ pretty_cmd, result.stderr });
