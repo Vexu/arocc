@@ -304,7 +304,7 @@ fn walk(cfg: *const CFG, gpa: Allocator, visited: *std.DynamicBitSetUnmanaged, c
 fn directCallee(tree: *const Tree, callee: Node.Index) ?Node.Index {
     var node = callee;
     while (true) switch (node.get(tree)) {
-        .paren_expr => |paren| node = paren.operand,
+        .paren_expr, .addr_of_expr, .deref_expr => |un| node = un.operand,
         .cast => |cast| if (cast.kind == .function_to_pointer) {
             node = cast.operand;
         } else return null,

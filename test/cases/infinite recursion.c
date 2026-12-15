@@ -126,6 +126,19 @@ int constant_probe(void) {
     return __builtin_constant_p(constant_probe());
 }
 
+int dereferenced(void) {
+    return (*dereferenced)();
+}
+
+int addressed(void) {
+    return (&addressed)();
+}
+
+int indirect_dereferenced(void) {
+    int (*fp)(void) = indirect_dereferenced;
+    return (*fp)();
+}
+
 /** manifest:
 syntax
 args = -Winfinite-recursion
@@ -141,4 +154,6 @@ infinite recursion.c:84:30: warning: all paths through this function will call i
 infinite recursion.c:105:26: warning: all paths through this function will call itself [-Winfinite-recursion]
 infinite recursion.c:121:27: warning: all paths through this function will call itself [-Winfinite-recursion]
 infinite recursion.c:125:26: warning: all paths through this function will call itself [-Winfinite-recursion]
+infinite recursion.c:129:24: warning: all paths through this function will call itself [-Winfinite-recursion]
+infinite recursion.c:133:21: warning: all paths through this function will call itself [-Winfinite-recursion]
 */
