@@ -575,7 +575,7 @@ fn findIncludeGuard(pp: *Preprocessor, source: Source) ?[]const u8 {
     const ifndef = tokenizer.nextNoWS();
     if (ifndef.id != .keyword_ifndef) return null;
     const guard = tokenizer.nextNoWS();
-    if (guard.id != .identifier) return null;
+    if (!guard.id.isMacroIdentifier()) return null;
     return pp.tokSlice(guard);
 }
 
@@ -1050,7 +1050,7 @@ pub fn err(pp: *const Preprocessor, loc: anytype, diagnostic: Diagnostic, args: 
     }, true);
 }
 
-fn fatal(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: anytype) Error {
+fn fatal(pp: *Preprocessor, raw: RawToken, fmt: []const u8, args: anytype) Error {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, pp.comp.gpa);
     var allocating: Io.Writer.Allocating = .init(bfa.allocator());
@@ -1827,8 +1827,7 @@ fn handleBuiltinMacro(
                 return false;
             }
 
-            const id = identifier.?.id;
-            return id == .identifier or id == .extended_identifier;
+            return identifier.?.id.isIdentifier();
         },
         .has_include, .has_include_next => {
             if (eval_ctx != .expr) {
@@ -2152,7 +2151,7 @@ fn expandFuncMacro(
                         }
                     }
                     if (ident) |*some| {
-                        some.id = .identifier;
+                        some.id = .extended_identifier;
                         try buf.append(gpa, some.*);
                     } else {
                         try pp.err(macro_tok, .expected_identifier, .{});
@@ -2455,13 +2454,9 @@ fn expandMacroExhaustive(
                 idx += 1;
                 var it = TokenIterator.init(buf.items[idx..moving_end_idx]);
                 if (it.nextNoWS()) |tok| {
-                    switch (tok.id) {
-                        .l_paren => {
-                            _ = it.nextNoWS(); // eat (what should be) identifier
-                            _ = it.nextNoWS(); // eat (what should be) r paren
-                        },
-                        .identifier, .extended_identifier => {},
-                        else => {},
+                    if (tok.id == .l_paren) {
+                        _ = it.nextNoWS(); // eat (what should be) identifier
+                        _ = it.nextNoWS(); // eat (what should be) r paren
                     }
                 }
                 idx += it.i;
@@ -2909,14 +2904,11 @@ fn define(pp: *Preprocessor, tokenizer: *Tokenizer, define_tok: RawToken) Error!
 
     var macro_name_token_id = macro_name.id;
     macro_name_token_id.simplifyMacroKeyword();
-    switch (macro_name_token_id) {
-        .identifier, .extended_identifier => {},
+    if (!macro_name_token_id.isIdentifier() and macro_name_token_id.isMacroIdentifier() and
+        !mem.eql(u8, pp.comp.getSource(tokenizer.source).path, "<builtin>"))
+    {
         // TODO allow #define <keyword> <keyword> and #define extern|inline|static|const
-        else => if (macro_name_token_id.isMacroIdentifier() and
-            !mem.eql(u8, pp.comp.getSource(tokenizer.source).path, "<builtin>"))
-        {
-            try pp.err(macro_name, .keyword_macro, .{});
-        },
+        try pp.err(macro_name, .keyword_macro, .{});
     }
 
     // Check for function macros and empty defines.
@@ -3382,7 +3374,7 @@ const EmbedArgIterator = struct {
         while (true) {
             const param_first = it.next();
             if (param_first.id == .eof) return null;
-            if (param_first.id != .identifier) {
+            if (!param_first.id.isMacroIdentifier()) {
                 try it.pp.err(param_first, .embed_param_identifier, .{});
                 return .invalid;
             }
@@ -3393,7 +3385,7 @@ const EmbedArgIterator = struct {
                 vendor_tok = param_first;
                 _ = it.next(); // ::
                 name_tok = it.next();
-                if (name_tok.id != .identifier) {
+                if (!name_tok.id.isMacroIdentifier()) {
                     try it.pp.err(name_tok, .embed_param_identifier, .{});
                     return .invalid;
                 }
@@ -3811,7 +3803,7 @@ fn prettyPrintMacro(pp: *Preprocessor, w: *Io.Writer, loc: Source.Location, part
                 try w.print("{s}", .{pp.tokSlice(tok)});
             },
         }
-        if (tok.id == .identifier or tok.id == .extended_identifier) {
+        if (tok.id.isIdentifier()) {
             if (parts == .name_only) break;
             saw_name = true;
         }

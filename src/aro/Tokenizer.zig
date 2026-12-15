@@ -369,6 +369,12 @@ pub const Token = struct {
         /// leading character of the following identifier token.
         incomplete_ucn,
 
+        /// C99 keyword that behaves like an identifier in older versions.
+        c99_keyword,
+
+        /// C23 keyword that behaves like an identifier in older versions.
+        c23_keyword,
+
         /// Return true if token is identifier or keyword.
         pub fn isMacroIdentifier(id: Id) bool {
             switch (id) {
@@ -526,9 +532,19 @@ pub const Token = struct {
                 .keyword_dfloat128,
                 .keyword_dfloat64x,
                 .keyword_countof,
+                .c99_keyword,
+                .c23_keyword,
                 => return true,
                 else => return false,
             }
+        }
+
+        /// Return true if token is identifier when parsing.
+        pub fn isIdentifier(id: Id) bool {
+            return switch (id) {
+                .identifier, .extended_identifier, .c99_keyword, .c23_keyword => true,
+                else => false,
+            };
         }
 
         /// Turn macro keywords into identifiers.
@@ -594,6 +610,8 @@ pub const Token = struct {
                 .pp_num,
                 .embed_byte,
                 .comment,
+                .c99_keyword,
+                .c23_keyword,
                 => null,
 
                 .nl,
@@ -825,6 +843,8 @@ pub const Token = struct {
                 .macro_func,
                 .macro_function,
                 .macro_pretty_func,
+                .c99_keyword,
+                .c23_keyword,
                 => "an identifier",
                 .string_literal,
                 .string_literal_utf_16,
@@ -878,6 +898,8 @@ pub const Token = struct {
                 .pp_num,
                 .keyword_true,
                 .keyword_false,
+                .c99_keyword,
+                .c23_keyword,
                 => true,
                 else => false,
             };
@@ -924,9 +946,9 @@ pub const Token = struct {
         const kw = all_kws.get(str) orelse return .identifier;
         const standard = langopts.standard;
         return switch (kw) {
-            .keyword_inline => if (standard.isGNU() or standard.atLeast(.c99)) kw else .identifier,
-            .keyword_restrict => if (standard.atLeast(.c99)) kw else .identifier,
-            .keyword_typeof => if (standard.isGNU() or standard.atLeast(.c23)) kw else .identifier,
+            .keyword_inline => if (standard.isGNU() or standard.atLeast(.c99)) kw else .c99_keyword,
+            .keyword_restrict => if (standard.atLeast(.c99)) kw else .c99_keyword,
+            .keyword_typeof => if (standard.isGNU() or standard.atLeast(.c23)) kw else .c23_keyword,
             .keyword_asm => if (standard.isGNU()) kw else .identifier,
             .keyword_declspec => if (langopts.declspec_attrs) kw else .identifier,
 
@@ -942,7 +964,7 @@ pub const Token = struct {
             .keyword_false,
             .keyword_nullptr,
             .keyword_typeof_unqual,
-            => if (standard.atLeast(.c23)) kw else .identifier,
+            => if (standard.atLeast(.c23)) kw else .c23_keyword,
 
             .keyword_int64,
             .keyword_int64_2,

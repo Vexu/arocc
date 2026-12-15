@@ -46,7 +46,20 @@ fn parserHandler(pragma: *Pragma, p: *Parser, start_idx: TokenIndex) Compilation
     const tok_ids = p.pp.tokens.items(.id);
     const arg = idx;
     switch (tok_ids[arg]) {
-        .identifier => {
+        .r_paren => if (apple_or_xl) {
+            pack.pop(p, null);
+        } else {
+            p.pragma_pack = null;
+        },
+        .pp_num => {
+            const new_val = (try packInt(p, arg)) orelse return;
+            idx += 1;
+            if (apple_or_xl) {
+                try pack.stack.append(p.gpa, .{ .label = "", .val = p.pragma_pack });
+            }
+            p.pragma_pack = new_val;
+        },
+        else => if (tok_ids[arg].isMacroIdentifier()) {
             idx += 1;
             const Action = enum {
                 show,
@@ -69,7 +82,7 @@ fn parserHandler(pragma: *Pragma, p: *Parser, start_idx: TokenIndex) Compilation
                         idx += 1;
                         switch (tok_ids[next]) {
                             .pp_num => new_val = (try packInt(p, next)) orelse return,
-                            .identifier => {
+                            else => if (tok_ids[next].isMacroIdentifier()) {
                                 label = p.tokSlice(next);
                                 if (tok_ids[idx] == .comma) {
                                     idx += 1;
@@ -80,8 +93,7 @@ fn parserHandler(pragma: *Pragma, p: *Parser, start_idx: TokenIndex) Compilation
                                     }
                                     new_val = (try packInt(p, int)) orelse return;
                                 }
-                            },
-                            else => return Pragma.err(p.pp, next, .pragma_pack_int_ident, .{}),
+                            } else return Pragma.err(p.pp, next, .pragma_pack_int_ident, .{}),
                         }
                     }
                     if (action == .push) {
@@ -100,20 +112,6 @@ fn parserHandler(pragma: *Pragma, p: *Parser, start_idx: TokenIndex) Compilation
                 },
             }
         },
-        .r_paren => if (apple_or_xl) {
-            pack.pop(p, null);
-        } else {
-            p.pragma_pack = null;
-        },
-        .pp_num => {
-            const new_val = (try packInt(p, arg)) orelse return;
-            idx += 1;
-            if (apple_or_xl) {
-                try pack.stack.append(p.gpa, .{ .label = "", .val = p.pragma_pack });
-            }
-            p.pragma_pack = new_val;
-        },
-        else => {},
     }
 
     if (tok_ids[idx] != .r_paren) {
