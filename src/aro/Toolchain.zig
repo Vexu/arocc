@@ -674,7 +674,7 @@ pub fn err(tc: *const Toolchain, fmt: []const u8, args: anytype) Compilation.Err
     try tc.comp.diagnostics.add(.{ .kind = .@"error", .text = allocating.written(), .location = null });
 }
 
-pub fn fatal(tc: *const Toolchain, comptime fmt: []const u8, args: anytype) Compilation.Error {
+pub fn fatal(tc: *const Toolchain, fmt: []const u8, args: anytype) Compilation.Error {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, tc.comp.gpa);
     var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());

@@ -554,7 +554,12 @@ pub fn formatArgs(w: *std.Io.Writer, fmt: []const u8, args: anytype) std.Io.Writ
             else => switch (@typeInfo(@TypeOf(arg))) {
                 .int, .comptime_int => try formatInt(w, fmt[i..], arg),
                 .pointer => try formatString(w, fmt[i..], arg),
-                .@"struct" => try arg.format(w, fmt[i..]),
+                .@"struct" => if (@typeInfo(@TypeOf(@TypeOf(arg).format)).@"fn".param_types.len == 3)
+                    try arg.format(w, fmt[i..])
+                else
+                    try formatStruct(w, fmt[i..], arg),
+                .@"union", .@"enum" => try formatTag(w, fmt[i..], arg),
+                .error_set => try formatError(w, fmt[i..], arg),
                 else => comptime unreachable,
             },
         };
@@ -583,6 +588,41 @@ pub fn formatString(w: *std.Io.Writer, fmt: []const u8, str: []const u8) std.Io.
 pub fn formatInt(w: *std.Io.Writer, fmt: []const u8, int: anytype) std.Io.Writer.Error!usize {
     const i = templateIndex(w, fmt, "{d}");
     try w.printInt(int, 10, .lower, .{});
+    return i;
+}
+
+pub fn formatStruct(w: *std.Io.Writer, fmt: []const u8, arg: anytype) std.Io.Writer.Error!usize {
+    const i = templateIndex(w, fmt, "{f}");
+    try arg.format(w);
+    return i;
+}
+
+pub fn formatTag(w: *std.Io.Writer, fmt: []const u8, tag: anytype) std.Io.Writer.Error!usize {
+    const i = templateIndex(w, fmt, "{t}");
+    try w.writeAll(@tagName(tag));
+    return i;
+}
+
+pub fn formatError(w: *std.Io.Writer, fmt: []const u8, err: anyerror) std.Io.Writer.Error!usize {
+    const i = templateIndex(w, fmt, "{t}");
+    try w.writeAll(switch (err) {
+        error.OutOfMemory => "ran out of memory",
+        error.FileNotFound => "file not found",
+        error.IsDir => "is a directory",
+        error.NotDir => "is not a directory",
+        error.NotOpenForReading => "file is not open for reading",
+        error.NotOpenForWriting => "file is not open for writing",
+        error.BadPathName => "bad path name",
+        error.FileBusy => "file is busy",
+        error.NameTooLong => "file name is too long",
+        error.AccessDenied => "access denied",
+        error.FileTooBig => "file is too big",
+        error.ProcessFdQuotaExceeded, error.SystemFdQuotaExceeded => "ran out of file descriptors",
+        error.SystemResources => "ran out of system resources",
+        error.FatalError => "a fatal error occurred",
+        error.Unexpected => "an unexpected error occurred",
+        else => @errorName(err),
+    });
     return i;
 }
 

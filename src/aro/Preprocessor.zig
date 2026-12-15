@@ -1050,7 +1050,7 @@ pub fn err(pp: *const Preprocessor, loc: anytype, diagnostic: Diagnostic, args: 
     }, true);
 }
 
-fn fatal(pp: *Preprocessor, raw: RawToken, comptime fmt: []const u8, args: anytype) Error {
+fn fatal(pp: *Preprocessor, raw: RawToken, fmt: []const u8, args: anytype) Error {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, pp.comp.gpa);
     var allocating: Io.Writer.Allocating = .init(bfa.allocator());
