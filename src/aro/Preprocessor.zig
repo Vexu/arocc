@@ -575,7 +575,7 @@ fn findIncludeGuard(pp: *Preprocessor, source: Source) ?[]const u8 {
     const ifndef = tokenizer.nextNoWS();
     if (ifndef.id != .keyword_ifndef) return null;
     const guard = tokenizer.nextNoWS();
-    if (guard.id != .identifier) return null;
+    if (!guard.id.isMacroIdentifier()) return null;
     return pp.tokSlice(guard);
 }
 
@@ -2151,7 +2151,7 @@ fn expandFuncMacro(
                         }
                     }
                     if (ident) |*some| {
-                        some.id = .identifier;
+                        some.id = .extended_identifier;
                         try buf.append(gpa, some.*);
                     } else {
                         try pp.err(macro_tok, .expected_identifier, .{});
@@ -3374,7 +3374,7 @@ const EmbedArgIterator = struct {
         while (true) {
             const param_first = it.next();
             if (param_first.id == .eof) return null;
-            if (param_first.id != .identifier) {
+            if (!param_first.id.isMacroIdentifier()) {
                 try it.pp.err(param_first, .embed_param_identifier, .{});
                 return .invalid;
             }
@@ -3385,7 +3385,7 @@ const EmbedArgIterator = struct {
                 vendor_tok = param_first;
                 _ = it.next(); // ::
                 name_tok = it.next();
-                if (name_tok.id != .identifier) {
+                if (!name_tok.id.isMacroIdentifier()) {
                     try it.pp.err(name_tok, .embed_param_identifier, .{});
                     return .invalid;
                 }
