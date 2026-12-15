@@ -2503,7 +2503,7 @@ pub const invalid_countof: Diagnostic = .{
 
 pub const pre_c2y_named_break: Diagnostic = .{
     .fmt = "named '{s}' is incompatible with C standards before C2y",
-    .kind = .@"error",
+    .kind = .off,
     .opt = .@"pre-c2y-compat",
 };
 

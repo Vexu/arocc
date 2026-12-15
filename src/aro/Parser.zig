@@ -1117,6 +1117,11 @@ fn diagnoseC23Keyword(p: *Parser) !void {
     try p.err(p.tok_i, .pre_c23_compat, .{p.tokSlice(p.tok_i)});
 }
 
+fn c2yFeature(p: *Parser, tok: TokenIndex, comptime feature: []const u8, args: anytype) !void {
+    const c2y = p.comp.langopts.standard.atLeast(.c2y);
+    try p.err(tok, if (c2y) @field(Diagnostic, "pre_c2y_" ++ feature) else @field(Diagnostic, "c2y_" ++ feature), args);
+}
+
 /// root : (decl | assembly ';' | staticAssert)*
 pub fn parse(pp: *Preprocessor) Compilation.Error!Tree {
     const gpa = pp.comp.gpa;
@@ -5929,8 +5934,7 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
     if (p.eatToken(.keyword_continue)) |cont| {
         const opt_label = try p.eatIdentifier();
         if (opt_label) |label| {
-            const c2y = p.comp.langopts.standard.atLeast(.c2y);
-            try p.err(label, if (c2y) .c2y_named_break else .pre_c2y_named_break, .{"continue"});
+            try p.c2yFeature(label, "named_break", .{"continue"});
             try p.labels.append(gpa, .{ .named_break = label });
         } else if (!p.in_loop) try p.err(cont, .continue_not_in_loop, .{});
         _ = try p.expectToken(.semicolon);
@@ -5939,8 +5943,7 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
     if (p.eatToken(.keyword_break)) |br| {
         const opt_label = try p.eatIdentifier();
         if (opt_label) |label| {
-            const c2y = p.comp.langopts.standard.atLeast(.c2y);
-            try p.err(label, if (c2y) .c2y_named_break else .pre_c2y_named_break, .{"break"});
+            try p.c2yFeature(label, "named_break", .{"break"});
             try p.labels.append(gpa, .{ .named_break = label });
         } else if (!p.in_loop and p.@"switch" == null) try p.err(br, .break_not_in_loop_or_switch, .{});
         _ = try p.expectToken(.semicolon);
@@ -6000,13 +6003,10 @@ fn selectionHeader(p: *Parser, kind: enum { scalar, int }) Error!struct { ?Node.
         null;
 
     const expect_expr = if (opt_init) |init| blk: {
-        const c2y = p.comp.langopts.standard.atLeast(.c2y);
-        try p.err(init.tok(&p.tree), if (c2y) .pre_c2y_selection_header else .c2y_selection_header, .{
-            switch (kind) {
-                .scalar => "if",
-                .int => "switch",
-            },
-        });
+        try p.c2yFeature(init.tok(&p.tree), "selection_header", .{switch (kind) {
+            .scalar => "if",
+            .int => "switch",
+        }});
         const semicolon = p.eatToken(.semicolon) != null;
         if (!semicolon and p.tok_ids[p.tok_i] != .r_paren)
             try p.errExpectedToken(.semicolon);
@@ -6143,8 +6143,7 @@ fn labeledStmt(p: *Parser) Error!?Node.Index {
         var first_item = try p.integerConstExpr(.gnu_folding_extension);
         const ellipsis = p.tok_i;
         var second_item = if (p.eatToken(.ellipsis) != null) blk: {
-            const c2y = p.comp.langopts.standard.atLeast(.c2y);
-            try p.err(ellipsis, if (c2y) .pre_c2y_switch_range else .c2y_switch_range, .{});
+            try p.c2yFeature(ellipsis, "switch_range", .{});
             break :blk try p.integerConstExpr(.gnu_folding_extension);
         } else null;
         _ = try p.expectToken(.colon);
@@ -9780,8 +9779,7 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             };
         },
         .keyword_countof => {
-            const c2y = p.comp.langopts.standard.atLeast(.c2y);
-            try p.err(p.tok_i, if (c2y) .pre_c2y_countof else .c2y_countof, .{});
+            try p.c2yFeature(p.tok_i, "countof", .{});
             p.tok_i += 1;
             const operand_tok = p.tok_i;
 
