@@ -324,6 +324,12 @@ pub const break_not_in_loop_or_switch: Diagnostic = .{
     .kind = .@"error",
 };
 
+pub const infinite_recursion: Diagnostic = .{
+    .fmt = "all paths through this function will call itself",
+    .kind = .off,
+    .opt = .@"infinite-recursion",
+};
+
 pub const unreachable_code: Diagnostic = .{
     .fmt = "unreachable code",
     .opt = .@"unreachable-code",

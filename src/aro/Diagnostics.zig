@@ -81,6 +81,7 @@ pub const Option = enum {
     @"implicit-function-declaration",
     @"unused-value",
     @"unreachable-code",
+    @"infinite-recursion",
     @"unknown-warning-option",
     @"gnu-empty-struct",
     @"gnu-alignof-expression",
@@ -298,6 +299,7 @@ pub const Option = enum {
         .uninitialized,
         .@"unknown-pragmas",
         .@"switch",
+        .@"infinite-recursion",
     };
 
     pub const all = most ++ [_]Option{

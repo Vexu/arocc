@@ -9,6 +9,7 @@ const Ir = backend.Ir;
 const Object = backend.Object;
 
 const Attribute = @import("Attribute.zig");
+const CFG = @import("CFG.zig");
 const Compilation = @import("Compilation.zig");
 const Diagnostics = @import("Diagnostics.zig");
 const DepFile = @import("DepFile.zig");
@@ -65,6 +66,7 @@ only_syntax: bool = false,
 only_compile: bool = false,
 only_preprocess_and_compile: bool = false,
 verbose_ast: bool = false,
+dump_cfg: bool = false,
 verbose_pp: bool = false,
 verbose_ir: bool = false,
 verbose_linker_args: bool = false,
@@ -257,6 +259,7 @@ pub const usage =
     \\
     \\Debug options:
     \\  --verbose-ast           Dump produced AST to stdout
+    \\  --dump-cfg              Dump AST control-flow graphs to stdout
     \\  --verbose-pp            Dump preprocessor state
     \\  --verbose-ir            Dump ir to stdout
     \\  --verbose-linker-args   Dump linker args to stdout
@@ -733,6 +736,8 @@ pub fn parseArgs(
                 emulate = null;
             } else if (mem.eql(u8, arg, "--verbose-ast")) {
                 d.verbose_ast = true;
+            } else if (mem.eql(u8, arg, "--dump-cfg")) {
+                d.dump_cfg = true;
             } else if (mem.eql(u8, arg, "--verbose-pp")) {
                 d.verbose_pp = true;
             } else if (mem.eql(u8, arg, "--verbose-ir")) {
@@ -1525,6 +1530,32 @@ fn processSource(
     if (d.diagnostics.errors != prev_total) {
         if (fast_exit) d.exitWithCleanup(1);
         return; // do not compile if there were errors
+    }
+
+    if (d.dump_cfg) {
+        var stdout = std.Io.File.stdout().writer(io, &writer_buf);
+        for (tree.root_decls.items) |decl| switch (decl.get(&tree)) {
+            .function => |function| if (function.body) |body| {
+                const name = tree.tokSlice(function.name_tok);
+                var cfg = CFG.build(&tree, gpa, body) catch |e| switch (e) {
+                    error.UnsupportedControlFlow => {
+                        stdout.interface.print("CFG {s}: unsupported control flow\n", .{name}) catch
+                            return d.fatal("unable to write CFG", .{});
+                        continue;
+                    },
+                    error.OutOfMemory => return error.OutOfMemory,
+                };
+                defer cfg.deinit(gpa);
+                stdout.interface.print("CFG {s}:\n", .{name}) catch
+                    return d.fatal("unable to write CFG", .{});
+                cfg.dump(&tree, gpa, &stdout.interface) catch |e| switch (e) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.WriteFailed => return d.fatal("unable to write CFG", .{}),
+                };
+            },
+            else => {},
+        };
+        stdout.interface.flush() catch return d.fatal("unable to write CFG", .{});
     }
 
     if (d.only_syntax) {
