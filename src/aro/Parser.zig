@@ -383,6 +383,8 @@ fn validateExtendedIdentifier(p: *Parser) !bool {
 fn eatIdentifier(p: *Parser) !?TokenIndex {
     switch (p.tok_ids[p.tok_i]) {
         .identifier => {},
+        .c99_keyword => try p.err(p.tok_i, .c99_keyword, .{p.tokSlice(p.tok_i)}),
+        .c23_keyword => try p.err(p.tok_i, .c23_keyword, .{p.tokSlice(p.tok_i)}),
         .extended_identifier => {
             if (!try p.validateExtendedIdentifier()) {
                 p.tok_i += 1;
@@ -407,7 +409,7 @@ fn eatIdentifier(p: *Parser) !?TokenIndex {
 
 fn expectIdentifier(p: *Parser) Error!TokenIndex {
     const actual = p.tok_ids[p.tok_i];
-    if (actual != .identifier and actual != .extended_identifier) {
+    if (!actual.isIdentifier()) {
         try p.errExpectedToken(.identifier);
         return error.ParsingFailed;
     }
@@ -416,7 +418,7 @@ fn expectIdentifier(p: *Parser) Error!TokenIndex {
 }
 
 fn eatToken(p: *Parser, id: Token.Id) ?TokenIndex {
-    assert(id != .identifier and id != .extended_identifier); // use eatIdentifier
+    assert(!id.isIdentifier()); // use eatIdentifier
     if (p.tok_ids[p.tok_i] == id) {
         defer p.tok_i += 1;
         return p.tok_i;
@@ -424,7 +426,7 @@ fn eatToken(p: *Parser, id: Token.Id) ?TokenIndex {
 }
 
 fn expectToken(p: *Parser, expected: Token.Id) Error!TokenIndex {
-    assert(expected != .identifier and expected != .extended_identifier); // use expectIdentifier
+    assert(!expected.isIdentifier()); // use expectIdentifier
     const actual = p.tok_ids[p.tok_i];
     if (actual != expected) {
         try p.errExpectedToken(expected);
@@ -1249,6 +1251,8 @@ pub fn parse(pp: *Preprocessor) Compilation.Error!Tree {
                     .keyword_c23_alignas,
                     .identifier,
                     .extended_identifier,
+                    .c99_keyword,
+                    .c23_keyword,
                     .keyword_typeof,
                     .keyword_typeof1,
                     .keyword_typeof2,
@@ -1428,8 +1432,8 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
         }
         switch (p.tok_ids[decl_spec_start]) {
             .asterisk, .l_paren => {},
-            .identifier, .extended_identifier => switch (p.tok_ids[decl_spec_start + 1]) {
-                .identifier, .extended_identifier => {
+            .identifier, .extended_identifier, .c99_keyword, .c23_keyword => switch (p.tok_ids[decl_spec_start + 1]) { // TODO https://github.com/ziglang/zig/issues/21507
+                .identifier, .extended_identifier, .c99_keyword, .c23_keyword => {
                     // The most likely reason for `identifier identifier` is
                     // an unknown type name.
                     try p.err(p.tok_i, .unknown_type_name, .{p.tokSlice(p.tok_i)});
@@ -2266,21 +2270,18 @@ fn attribute(p: *Parser, syntax: Attribute.Syntax) Error!void {
         }
 
         while (true) {
-            switch (p.tok_ids[p.tok_i]) {
-                .identifier, .extended_identifier => {
-                    if (p.list_buf.items.len == list_buf_top and namespaced.hasIdentifierArg()) {
-                        try p.wip_attrs.args.append(gpa, .{
-                            .node = try p.addNode(.{
-                                .identifier_arg = .{ .identifier_tok = p.tok_i },
-                            }),
-                        });
-                        p.tok_i += 1;
+            if (p.tok_ids[p.tok_i].isIdentifier() and
+                p.list_buf.items.len == list_buf_top and namespaced.hasIdentifierArg())
+            {
+                try p.wip_attrs.args.append(gpa, .{
+                    .node = try p.addNode(.{
+                        .identifier_arg = .{ .identifier_tok = p.tok_i },
+                    }),
+                });
+                p.tok_i += 1;
 
-                        if (p.eatToken(.r_paren)) |_| break;
-                        _ = try p.expectToken(.comma);
-                    }
-                },
-                else => {},
+                if (p.eatToken(.r_paren)) |_| break;
+                _ = try p.expectToken(.comma);
             }
 
             const arg = try p.expectWithClosing(assignExpr, .r_paren);
@@ -2767,7 +2768,7 @@ fn typeSpec(p: *Parser, builder: *TypeStore.Builder) Error!bool {
                 try builder.combine(.{ .other = enum_ty }, tag_tok);
                 continue;
             },
-            .identifier, .extended_identifier => {
+            .identifier, .extended_identifier, .c99_keyword, .c23_keyword => { // TODO https://github.com/ziglang/zig/issues/21507
                 var interned_name = try p.comp.internString(p.tokSlice(p.tok_i));
                 var declspec_found = false;
 
@@ -3369,7 +3370,7 @@ fn specQual(p: *Parser, kind: SpecQualKind) Error!?QualType {
                 any = true;
                 continue;
             },
-            .identifier, .extended_identifier => if (!any) {
+            .identifier, .extended_identifier, .c99_keyword, .c23_keyword => if (!any) { // TODO https://github.com/ziglang/zig/issues/21507
                 const interned_name = try p.comp.internString(p.tokSlice(p.tok_i));
 
                 if (interned_name != p.string_ids.declspec_id and
@@ -4413,7 +4414,7 @@ fn directDeclarator(
                 .normal
             else
                 .old_style;
-        } else if (p.tok_ids[p.tok_i] == .identifier or p.tok_ids[p.tok_i] == .extended_identifier) {
+        } else if (p.tok_ids[p.tok_i].isIdentifier()) {
             base_declarator.old_style_func = p.tok_i;
             try p.syms.pushScope(p);
             defer p.syms.popScope();
@@ -4471,9 +4472,7 @@ fn paramDecls(p: *Parser) Error!?[]Type.Func.Param {
 
         const param_decl_spec = if (try p.declSpec()) |some|
             some
-        else if (p.comp.langopts.standard.atLeast(.c23) and
-            (p.tok_ids[p.tok_i] == .identifier or p.tok_ids[p.tok_i] == .extended_identifier))
-        {
+        else if (p.comp.langopts.standard.atLeast(.c23) and p.tok_ids[p.tok_i].isIdentifier()) {
             // handle deprecated K&R style parameters
             const identifier = try p.expectIdentifier();
             try p.err(identifier, .unknown_type_name, .{p.tokSlice(identifier)});
@@ -6066,7 +6065,7 @@ fn selectionHeader(p: *Parser, kind: enum { scalar, int }) Error!struct { ?Node.
 /// | keyword_case integerConstExpr ':' stmt
 /// | keyword_default ':' stmt
 fn labeledStmt(p: *Parser) Error!?Node.Index {
-    if ((p.tok_ids[p.tok_i] == .identifier or p.tok_ids[p.tok_i] == .extended_identifier) and p.tok_ids[p.tok_i + 1] == .colon) {
+    if (p.tok_ids[p.tok_i].isIdentifier() and p.tok_ids[p.tok_i + 1] == .colon) {
         const name_tok = try p.expectIdentifier();
         const str = p.tokSlice(name_tok);
         p.tok_i += 1; // colon
@@ -10839,7 +10838,7 @@ fn primaryExpr(p: *Parser, eval: bool) Error!?Result {
             try grouped_expr.un(p, .paren_expr, l_paren);
             return grouped_expr;
         },
-        .identifier, .extended_identifier => {
+        .identifier, .extended_identifier, .c99_keyword, .c23_keyword => { // TODO https://github.com/ziglang/zig/issues/21507
             const name_tok = try p.expectIdentifier();
             const name = p.tokSlice(name_tok);
             const interned_name = try p.comp.internString(name);

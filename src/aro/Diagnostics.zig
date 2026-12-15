@@ -132,7 +132,6 @@ pub const Option = enum {
     @"pointer-to-int-cast",
     @"gnu-case-range",
     @"switch",
-    @"c++-compat",
     vla,
     @"float-overflow-conversion",
     @"float-zero-conversion",
@@ -218,8 +217,10 @@ pub const Option = enum {
     @"pre-c11-compat",
     @"c23-extensions",
     @"pre-c23-compat",
+    @"c23-compat",
     @"c2y-extensions",
     @"pre-c2y-compat",
+    @"c++-compat",
 
     /// GNU extensions
     pub const gnu = [_]Option{

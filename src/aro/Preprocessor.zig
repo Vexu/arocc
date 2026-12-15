@@ -1827,8 +1827,7 @@ fn handleBuiltinMacro(
                 return false;
             }
 
-            const id = identifier.?.id;
-            return id == .identifier or id == .extended_identifier;
+            return identifier.?.id.isIdentifier();
         },
         .has_include, .has_include_next => {
             if (eval_ctx != .expr) {
@@ -2455,13 +2454,9 @@ fn expandMacroExhaustive(
                 idx += 1;
                 var it = TokenIterator.init(buf.items[idx..moving_end_idx]);
                 if (it.nextNoWS()) |tok| {
-                    switch (tok.id) {
-                        .l_paren => {
-                            _ = it.nextNoWS(); // eat (what should be) identifier
-                            _ = it.nextNoWS(); // eat (what should be) r paren
-                        },
-                        .identifier, .extended_identifier => {},
-                        else => {},
+                    if (tok.id == .l_paren) {
+                        _ = it.nextNoWS(); // eat (what should be) identifier
+                        _ = it.nextNoWS(); // eat (what should be) r paren
                     }
                 }
                 idx += it.i;
@@ -2909,14 +2904,11 @@ fn define(pp: *Preprocessor, tokenizer: *Tokenizer, define_tok: RawToken) Error!
 
     var macro_name_token_id = macro_name.id;
     macro_name_token_id.simplifyMacroKeyword();
-    switch (macro_name_token_id) {
-        .identifier, .extended_identifier => {},
+    if (!macro_name_token_id.isIdentifier() and macro_name_token_id.isMacroIdentifier() and
+        !mem.eql(u8, pp.comp.getSource(tokenizer.source).path, "<builtin>"))
+    {
         // TODO allow #define <keyword> <keyword> and #define extern|inline|static|const
-        else => if (macro_name_token_id.isMacroIdentifier() and
-            !mem.eql(u8, pp.comp.getSource(tokenizer.source).path, "<builtin>"))
-        {
-            try pp.err(macro_name, .keyword_macro, .{});
-        },
+        try pp.err(macro_name, .keyword_macro, .{});
     }
 
     // Check for function macros and empty defines.
@@ -3811,7 +3803,7 @@ fn prettyPrintMacro(pp: *Preprocessor, w: *Io.Writer, loc: Source.Location, part
                 try w.print("{s}", .{pp.tokSlice(tok)});
             },
         }
-        if (tok.id == .identifier or tok.id == .extended_identifier) {
+        if (tok.id.isIdentifier()) {
             if (parts == .name_only) break;
             saw_name = true;
         }
