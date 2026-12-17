@@ -145,6 +145,7 @@ diagnostics: *Diagnostics,
 
 sources: std.array_hash_map.String(Source) = .empty,
 source_aliases: std.ArrayList(Source) = .empty,
+long_macro_names: std.hash_map.Auto(MacroNameKey, u32) = .empty,
 /// Allocated into `gpa`, but keys are externally managed.
 search_path: std.ArrayList(Include) = .empty,
 /// Allocated into `gpa`, but keys are externally managed.
@@ -166,6 +167,11 @@ pragma_handlers: std.array_hash_map.String(*Pragma) = .empty,
 /// If this is not null, the directory containing the specified Source will be searched for includes
 /// Used by MS extensions which allow searching for includes relative to the directory of the main source file.
 ms_cwd_source_id: ?Source.Id = null,
+
+const MacroNameKey = bitpack struct(u64) {
+    id: Source.Id,
+    byte_offset: u32,
+};
 
 pub const InitOptions = struct {
     gpa: Allocator,
@@ -237,6 +243,7 @@ pub fn deinit(comp: *Compilation) void {
     }
     comp.sources.deinit(gpa);
     comp.source_aliases.deinit(gpa);
+    comp.long_macro_names.deinit(gpa);
     comp.search_path.deinit(gpa);
     comp.embed_dirs.deinit(gpa);
     comp.pragma_handlers.deinit(gpa);
@@ -246,6 +253,27 @@ pub fn deinit(comp: *Compilation) void {
     comp.interner.deinit(gpa);
     comp.type_store.deinit(gpa);
     comp.* = undefined;
+}
+
+pub fn macroInvocation(comp: *Compilation, loc: Source.Location, name_len: u32) Allocator.Error!Source.Location {
+    // Generated locations are not retained in expansion backtraces.
+    if (loc.id.index == .generated) return loc;
+    const overflow = std.math.maxInt(Source.Id.MacroNameLen);
+    var result = loc;
+    result.id.macro_name_len = @intCast(@min(name_len, overflow));
+    if (name_len >= overflow) {
+        try comp.long_macro_names.put(comp.gpa, .{ .id = result.id, .byte_offset = loc.byte_offset }, name_len);
+    }
+    return result;
+}
+
+pub fn expansionMacroName(comp: *const Compilation, loc: Source.Location) ?[]const u8 {
+    const len: u32 = switch (loc.id.macro_name_len) {
+        0 => return null,
+        std.math.maxInt(Source.Id.MacroNameLen) => comp.long_macro_names.get(.{ .id = loc.id, .byte_offset = loc.byte_offset }).?,
+        else => |len| len,
+    };
+    return comp.getSource(loc.id).buf[loc.byte_offset..][0..len];
 }
 
 pub fn internString(comp: *Compilation, str: []const u8) Allocator.Error!StringInterner.StringId {
