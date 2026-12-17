@@ -571,8 +571,8 @@ fn addByteExpansionNotes(
         loc: u8,
         invocation: u8,
 
-        fn hasInvocation(notes: []const @This(), locations: []const Source.Location, invocation: Source.Location) bool {
-            for (notes) |note| if (locations[note.invocation].eql(invocation)) return true;
+        fn hasInvocation(notes: []const @This(), locations: []const Source.Location, invocation: Source.Location, compilation: *const Compilation) bool {
+            for (notes) |note| if (locations[note.invocation].eql(invocation, compilation)) return true;
             return false;
         }
     };
@@ -597,11 +597,11 @@ fn addByteExpansionNotes(
         if (next != param + 1) {
             var j = next - 1;
             while (j > param + 1) : (j -= 1) {
-                if (!Note.hasInvocation(notes.items, locs, locs[j])) {
+                if (!Note.hasInvocation(notes.items, locs, locs[j], comp)) {
                     notes.appendAssumeCapacity(.{ .loc = @intCast(j - 1), .invocation = @intCast(j) });
                 }
             }
-            if (!Note.hasInvocation(notes.items, locs, locs[param + 1])) {
+            if (!Note.hasInvocation(notes.items, locs, locs[param + 1], comp)) {
                 notes.appendAssumeCapacity(.{ .loc = @intCast(param), .invocation = @intCast(param + 1) });
             }
         }

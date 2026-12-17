@@ -14,6 +14,7 @@ pub const Id = bitpack struct(u32) {
     macro_name_len: MacroNameLen = 0,
 
     pub const MacroNameLen = u6;
+    pub const long_macro_name = std.math.maxInt(MacroNameLen);
 
     pub const unused: Id = .{ .index = .unused };
     pub const generated: Id = .{ .index = .generated };
@@ -32,6 +33,7 @@ pub const Kind = enum {
 pub const Location = struct {
     id: Id = .unused,
     byte_offset: u32 = 0,
+    /// For long macro names in expansion frames, this indexes Compilation.long_macro_names.
     line: u32 = 0,
 
     pub fn asMacroParameter(loc: Location) Location {
@@ -47,17 +49,22 @@ pub const Location = struct {
         };
     }
 
-    pub fn eql(a: Location, b: Location) bool {
-        return a.id == b.id and a.byte_offset == b.byte_offset and a.line == b.line;
+    pub fn eql(a: Location, b: Location, comp: *const Compilation) bool {
+        return a.id == b.id and a.byte_offset == b.byte_offset and comp.expansionLine(a) == comp.expansionLine(b);
     }
 
     pub fn expand(loc: Location, comp: *const Compilation) ExpandedLocation {
-        const source = comp.getSource(loc.id);
-        return source.lineCol(loc);
+        return loc.expandImpl(comp, false);
     }
 
     pub fn expandByteColumn(loc: Location, comp: *const Compilation) ExpandedLocation {
-        return comp.getSource(loc.id).lineColImpl(loc, true);
+        return loc.expandImpl(comp, true);
+    }
+
+    fn expandImpl(loc: Location, comp: *const Compilation, byte_column: bool) ExpandedLocation {
+        var result = comp.getSource(loc.id).lineColImpl(loc, byte_column);
+        result.line_no = comp.expansionLine(loc);
+        return result;
     }
 };
 
