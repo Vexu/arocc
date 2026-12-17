@@ -147,19 +147,23 @@ pub const Kind = enum {
     }
 };
 
+/// Format a diagnostic byte as printable ASCII or a hexadecimal escape.
 pub const Ascii = struct {
-    val: u7,
+    val: u8,
 
     pub fn init(val: anytype) Ascii {
-        return .{ .val = @intCast(val) };
+        return .{ .val = @as(u7, @intCast(val)) };
     }
 
     pub fn format(ctx: Ascii, w: *std.Io.Writer, fmt: []const u8) std.Io.Writer.Error!usize {
         const i = Diagnostics.templateIndex(w, fmt, "{c}");
         if (std.ascii.isPrint(ctx.val)) {
             try w.writeByte(ctx.val);
-        } else {
+        } else if (std.ascii.isAscii(ctx.val)) {
             try w.print("x{x:0>2}", .{ctx.val});
+        } else {
+            // Clang prints the byte sign-extended to 32 bits.
+            try w.print("xFFFFFF{X:0>2}", .{ctx.val});
         }
         return i;
     }
@@ -177,12 +181,13 @@ pub const Parser = struct {
     expansion_locs: []const Source.Location,
     /// We only want to issue a max of 1 error per char literal
     errored: bool = false,
-    /// Makes incorrect encoding always an error.
-    /// Used when concatenating string literals.
-    incorrect_encoding_is_error: bool = false,
-    /// If this is false, do not issue any diagnostics for incorrect character encoding
-    /// Incorrect encoding is allowed if we are unescaping an identifier in the preprocessor
-    diagnose_incorrect_encoding: bool = true,
+    encoding: bitpack struct {
+        /// Use the effective encoding of the whole string when concatenating.
+        context: enum(u2) { character, identifier, narrow_string, prefixed_string } = .character,
+        concatenated: bool = false,
+        saw_non_ascii_escape: bool = false,
+        invalid_escape_encoding: bool = false,
+    } = .{},
 
     pub const Result = union(enum) {
         unsigned: u32,
@@ -297,6 +302,17 @@ pub const Parser = struct {
 
         pub const illegal_char_encoding_warning: Diagnostic = .{
             .fmt = "illegal character encoding in character literal",
+            .kind = .warning,
+            .opt = .@"invalid-source-encoding",
+        };
+
+        const illegal_string_encoding_error: Diagnostic = .{
+            .fmt = "illegal character encoding in string literal",
+            .kind = .@"error",
+        };
+
+        const illegal_string_encoding_warning: Diagnostic = .{
+            .fmt = "illegal character encoding in string literal",
             .kind = .warning,
             .opt = .@"invalid-source-encoding",
         };
@@ -422,13 +438,19 @@ pub const Parser = struct {
 
         var offset_location = p.loc;
         offset_location.byte_offset += p.offset;
-        try p.comp.diagnostics.addWithLocation(p.comp, .{
+        const byte_column = p.encoding.saw_non_ascii_escape;
+        const msg: Diagnostics.Message = .{
             .kind = diagnostic.kind,
             .text = allocating.written(),
             .opt = diagnostic.opt,
             .extension = diagnostic.extension,
-            .location = offset_location.expand(p.comp),
-        }, p.expansion_locs, true);
+            .location = if (byte_column) offset_location.expandByteColumn(p.comp) else offset_location.expand(p.comp),
+        };
+        if (byte_column) {
+            try p.comp.diagnostics.addWithByteLocation(p.comp, msg, p.expansion_locs);
+        } else {
+            try p.comp.diagnostics.addWithLocation(p.comp, msg, p.expansion_locs, true);
+        }
     }
 
     pub fn next(p: *Parser) Compilation.Error!?Item {
@@ -440,11 +462,28 @@ pub const Parser = struct {
             const unescaped_slice = p.literal[start..p.i];
 
             const view = std.unicode.Utf8View.init(unescaped_slice) catch {
-                if (!p.diagnose_incorrect_encoding) {
+                if (p.encoding.context == .identifier) {
                     return .{ .improperly_encoded = p.literal[start..p.i] };
                 }
-                if (p.incorrect_encoding_is_error) {
-                    try p.warn(.illegal_char_encoding_error, .{});
+                const after_non_ascii_escape = start >= 2 and p.literal[start - 2] == '\\' and !std.ascii.isAscii(p.literal[start - 1]);
+                if (after_non_ascii_escape and (p.encoding.context != .character or p.kind != .char)) {
+                    const valid_len = validUtf8PrefixLen(unescaped_slice);
+                    if (p.encoding.context != .character) {
+                        p.offset += @intCast(start + p.prefixLen() + 1 + valid_len);
+                        if (p.encoding.context == .narrow_string) {
+                            try p.warn(.illegal_string_encoding_warning, .{});
+                            return .{ .improperly_encoded = unescaped_slice };
+                        }
+                    }
+
+                    // Like Clang, keep scanning later escapes after an encoding error.
+                    // Only the valid prefix contributes characters to a prefixed literal.
+                    p.encoding.invalid_escape_encoding = true;
+                    try p.warn(if (p.encoding.context == .character) .illegal_char_encoding_error else .illegal_string_encoding_error, .{});
+                    return .{ .utf8_text = std.unicode.Utf8View.initUnchecked(unescaped_slice[0..valid_len]) };
+                }
+                if (p.encoding.concatenated) {
+                    try p.err(.illegal_char_encoding_error, .{});
                     return .{ .improperly_encoded = p.literal[start..p.i] };
                 }
                 if (p.kind != .char) {
@@ -460,6 +499,17 @@ pub const Parser = struct {
             'u', 'U' => return try p.parseUnicodeEscape(),
             else => return try p.parseEscapedChar(),
         }
+    }
+
+    fn validUtf8PrefixLen(bytes: []const u8) usize {
+        var i: usize = 0;
+        while (i < bytes.len) {
+            const len = std.unicode.utf8ByteSequenceLength(bytes[i]) catch break;
+            if (len > bytes.len - i) break;
+            _ = std.unicode.utf8Decode(bytes[i..][0..len]) catch break;
+            i += len;
+        }
+        return i;
     }
 
     fn parseUnicodeEscape(p: *Parser) !?Item {
@@ -567,8 +617,10 @@ pub const Parser = struct {
             '0'...'7' => return .{ .value = try p.parseNumberEscape(.octal) },
             'u', 'U' => unreachable, // handled by parseUnicodeEscape
             else => {
-                p.offset += @intCast(p.i);
-                try p.warn(.unknown_escape_sequence, .{Ascii.init(c)});
+                // Clang consumes one byte, leaving any trailing UTF-8 to the next call.
+                if (!std.ascii.isAscii(c)) p.encoding.saw_non_ascii_escape = true;
+                p.offset += @intCast(p.i + if (p.encoding.saw_non_ascii_escape) p.prefixLen() else 0);
+                try p.warn(.unknown_escape_sequence, .{Ascii{ .val = c }});
                 return .{ .value = c };
             },
         }
