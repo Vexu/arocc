@@ -1505,10 +1505,10 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
 
         // Check return type of 'main' function.
         if (interned_declarator_name == p.string_ids.main_id) {
-            const func_ty = init_d.d.qt.get(p.comp, .func).?;
-            const int_ty = func_ty.return_type.get(p.comp, .int);
-            if (int_ty == null or int_ty.? != .int) {
-                try p.err(init_d.d.name, .main_return_type, .{});
+            if (init_d.d.qt.get(p.comp, .func)) |func_ty| {
+                if (func_ty.return_type.get(p.comp, .int) != .int) {
+                    try p.err(init_d.d.name, .main_return_type, .{});
+                }
             }
         }
 
@@ -1523,11 +1523,9 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
 
             // We cannot refer to the function type here because the pointer to
             // type_store.extra might get invalidated while parsing the param decls.
-            const func_qt = init_d.d.qt.base(p.comp).qt;
-            const params_len = func_qt.get(p.comp, .func).?.params.len;
-
-            const new_params = try p.param_buf.addManyAsSlice(gpa, params_len);
-            for (new_params) |*new_param| {
+            const func_qt = init_d.d.qt;
+            const params_len = (func_qt.get(p.comp, .func) orelse Type.Func.placeholder).params.len;
+            for (try p.param_buf.addManyAsSlice(gpa, params_len)) |*new_param| {
                 new_param.name = .empty;
             }
 
@@ -1581,7 +1579,9 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
                     try p.syms.defineParam(p, interned_name, param_d.qt, param_d.name, param_node);
 
                     // find and correct parameter types
-                    for (func_qt.get(p.comp, .func).?.params, new_params) |param, *new_param| {
+                    const func_ty = func_qt.get(p.comp, .func) orelse Type.Func.placeholder;
+                    const new_params = p.param_buf.items[param_buf_top..];
+                    for (func_ty.params, new_params) |param, *new_param| {
                         if (param.name == interned_name) {
                             if (new_param.name == .empty) try p.addMaybeUnusued(param_node);
                             new_param.* = .{
@@ -1602,7 +1602,8 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
                 _ = try p.expectToken(.semicolon);
             }
 
-            const func_ty = func_qt.get(p.comp, .func).?;
+            const func_ty = func_qt.get(p.comp, .func) orelse Type.Func.placeholder;
+            const new_params = p.param_buf.items[param_buf_top..];
             for (func_ty.params, new_params) |param, *new_param| {
                 if (new_param.name == .empty) {
                     try p.err(param.name_tok, .param_not_declared, .{param.name.lookup(p.comp)});
@@ -7828,7 +7829,7 @@ pub const Result = struct {
             target_qt = if (a_signed) try a_real.makeIntUnsigned(p.comp) else try b_real.makeIntUnsigned(p.comp);
         }
 
-        if (a.qt.is(p.comp, .complex) or b.qt.is(p.comp, .complex)) {
+        if ((a.qt.is(p.comp, .complex) or b.qt.is(p.comp, .complex)) and !target_qt.is(p.comp, .complex)) {
             target_qt = try target_qt.toComplex(p.comp);
         }
 
