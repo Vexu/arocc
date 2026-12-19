@@ -428,11 +428,6 @@ pub const variable_len_array_file_scope: Diagnostic = .{
     .kind = .@"error",
 };
 
-pub const useless_static: Diagnostic = .{
-    .fmt = "'static' useless without a constant size",
-    .kind = .warning,
-};
-
 pub const negative_array_size: Diagnostic = .{
     .fmt = "array size must be 0 or greater",
     .kind = .@"error",

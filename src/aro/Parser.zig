@@ -4169,7 +4169,7 @@ fn declarator(
         d.name = maybe_ident;
         const combine_tok = p.tok_i;
         d.qt = try p.wip_attrs.applyTypeAttrs(p, d.qt);
-        d.qt = try p.directDeclarator(&d, kind);
+        d.qt = try p.directDeclarator(&d, kind, .outermost);
         try d.validate(p, combine_tok);
         return d;
     } else if (p.eatToken(.l_paren)) |l_paren| blk: {
@@ -4187,11 +4187,12 @@ fn declarator(
         };
         try p.expectClosing(l_paren, .r_paren);
         const suffix_start = p.tok_i;
-        const outer = try p.directDeclarator(&d, kind);
+        const has_inner_type = res.qt._index != .declarator_combine;
+        const outer = try p.directDeclarator(&d, kind, if (has_inner_type) .nested else .outermost);
 
         // Correct the base type now that it is known.
         // If res.qt is the special marker there was no inner type.
-        if (res.qt._index == .declarator_combine) {
+        if (!has_inner_type) {
             res.qt = outer;
             res.declarator_type = d.declarator_type;
         } else if (outer.isInvalid() or res.qt.isInvalid()) {
@@ -4234,7 +4235,7 @@ fn declarator(
 
     const expected_ident = p.tok_i;
 
-    d.qt = try p.directDeclarator(&d, kind);
+    d.qt = try p.directDeclarator(&d, kind, .outermost);
     if (kind == .normal) {
         var cur = d.qt;
         while (true) {
@@ -4278,6 +4279,7 @@ fn directDeclarator(
     p: *Parser,
     base_declarator: *Declarator,
     kind: Declarator.Kind,
+    position: enum { outermost, nested },
 ) Error!QualType {
     const gpa = p.comp.gpa;
     if (p.eatToken(.l_bracket)) |l_bracket| {
@@ -4318,7 +4320,7 @@ fn directDeclarator(
         }
         if (static) |_| _ = try p.expectResult(opt_size);
 
-        const outer = try p.directDeclarator(base_declarator, kind);
+        const outer = try p.directDeclarator(base_declarator, kind, .nested);
 
         // Set after call to `directDeclarator` since we will return an
         // array type from here.
@@ -4341,7 +4343,7 @@ fn directDeclarator(
                     .len = .{ .variable = size.node },
                 } });
 
-                if (static) |some| try p.err(some, .useless_static, .{});
+                if (static != null and position == .nested) try p.err(l_bracket, .static_non_outermost_array, .{});
                 return builder.finishQuals(array_qt);
             } else {
                 if (size.val.isZero(p.comp)) {
@@ -4386,7 +4388,7 @@ fn directDeclarator(
             try p.expectClosing(l_paren, .r_paren);
             func_ty.kind = .variadic;
 
-            func_ty.return_type = try p.directDeclarator(base_declarator, kind);
+            func_ty.return_type = try p.directDeclarator(base_declarator, kind, .nested);
 
             // Set after call to `directDeclarator` since we will return
             // a function type from here.
@@ -4438,7 +4440,7 @@ fn directDeclarator(
         }
 
         try p.expectClosing(l_paren, .r_paren);
-        func_ty.return_type = try p.directDeclarator(base_declarator, kind);
+        func_ty.return_type = try p.directDeclarator(base_declarator, kind, .nested);
 
         // Set after call to `directDeclarator` since we will return
         // a function type from here.
