@@ -4060,10 +4060,7 @@ const Declarator = struct {
                     try p.err(source_tok, .array_func_elem, .{});
                     return .nested_invalid;
                 }
-                if (elem_qt.get(p.comp, .array)) |elem_array_ty| {
-                    if (elem_array_ty.len == .static) {
-                        try p.err(source_tok, .static_non_outermost_array, .{});
-                    }
+                if (elem_qt.is(p.comp, .array)) {
                     if (elem_qt.isQualified() and elem_qt.type(p.comp) != .typedef) {
                         try p.err(source_tok, .qualifier_non_outermost_array, .{});
                     }
@@ -4170,7 +4167,7 @@ fn declarator(
         d.name = maybe_ident;
         const combine_tok = p.tok_i;
         d.qt = try p.wip_attrs.applyTypeAttrs(p, d.qt);
-        d.qt = try p.directDeclarator(&d, kind);
+        d.qt = try p.directDeclarator(&d, kind, .outermost);
         try d.validate(p, combine_tok);
         return d;
     } else if (p.eatToken(.l_paren)) |l_paren| blk: {
@@ -4188,11 +4185,12 @@ fn declarator(
         };
         try p.expectClosing(l_paren, .r_paren);
         const suffix_start = p.tok_i;
-        const outer = try p.directDeclarator(&d, kind);
+        const has_inner_type = res.qt._index != .declarator_combine;
+        const outer = try p.directDeclarator(&d, kind, if (has_inner_type) .nested else .outermost);
 
         // Correct the base type now that it is known.
         // If res.qt is the special marker there was no inner type.
-        if (res.qt._index == .declarator_combine) {
+        if (!has_inner_type) {
             res.qt = outer;
             res.declarator_type = d.declarator_type;
         } else if (outer.isInvalid() or res.qt.isInvalid()) {
@@ -4235,7 +4233,7 @@ fn declarator(
 
     const expected_ident = p.tok_i;
 
-    d.qt = try p.directDeclarator(&d, kind);
+    d.qt = try p.directDeclarator(&d, kind, .outermost);
     if (kind == .normal) {
         var cur = d.qt;
         while (true) {
@@ -4279,6 +4277,7 @@ fn directDeclarator(
     p: *Parser,
     base_declarator: *Declarator,
     kind: Declarator.Kind,
+    position: enum { outermost, nested },
 ) Error!QualType {
     const gpa = p.comp.gpa;
     if (p.eatToken(.l_bracket)) |l_bracket| {
@@ -4317,9 +4316,12 @@ fn directDeclarator(
             builder = .{ .parser = p };
             star = null;
         }
-        if (static) |_| _ = try p.expectResult(opt_size);
+        if (static) |_| {
+            _ = try p.expectResult(opt_size);
+            if (position == .nested) try p.err(l_bracket, .static_non_outermost_array, .{});
+        }
 
-        const outer = try p.directDeclarator(base_declarator, kind);
+        const outer = try p.directDeclarator(base_declarator, kind, .nested);
 
         // Set after call to `directDeclarator` since we will return an
         // array type from here.
@@ -4342,7 +4344,6 @@ fn directDeclarator(
                     .len = .{ .variable = size.node },
                 } });
 
-                if (static) |some| try p.err(some, .useless_static, .{});
                 return builder.finishQuals(array_qt);
             } else {
                 if (size.val.isZero(p.comp)) {
@@ -4387,7 +4388,7 @@ fn directDeclarator(
             try p.expectClosing(l_paren, .r_paren);
             func_ty.kind = .variadic;
 
-            func_ty.return_type = try p.directDeclarator(base_declarator, kind);
+            func_ty.return_type = try p.directDeclarator(base_declarator, kind, .nested);
 
             // Set after call to `directDeclarator` since we will return
             // a function type from here.
@@ -4439,7 +4440,7 @@ fn directDeclarator(
         }
 
         try p.expectClosing(l_paren, .r_paren);
-        func_ty.return_type = try p.directDeclarator(base_declarator, kind);
+        func_ty.return_type = try p.directDeclarator(base_declarator, kind, .nested);
 
         // Set after call to `directDeclarator` since we will return
         // a function type from here.
