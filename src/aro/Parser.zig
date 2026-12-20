@@ -4059,10 +4059,7 @@ const Declarator = struct {
                     try p.err(source_tok, .array_func_elem, .{});
                     return .nested_invalid;
                 }
-                if (elem_qt.get(p.comp, .array)) |elem_array_ty| {
-                    if (elem_array_ty.len == .static) {
-                        try p.err(source_tok, .static_non_outermost_array, .{});
-                    }
+                if (elem_qt.is(p.comp, .array)) {
                     if (elem_qt.isQualified() and elem_qt.type(p.comp) != .typedef) {
                         try p.err(source_tok, .qualifier_non_outermost_array, .{});
                     }
@@ -4318,7 +4315,10 @@ fn directDeclarator(
             builder = .{ .parser = p };
             star = null;
         }
-        if (static) |_| _ = try p.expectResult(opt_size);
+        if (static) |_| {
+            _ = try p.expectResult(opt_size);
+            if (position == .nested) try p.err(l_bracket, .static_non_outermost_array, .{});
+        }
 
         const outer = try p.directDeclarator(base_declarator, kind, .nested);
 
@@ -4343,7 +4343,6 @@ fn directDeclarator(
                     .len = .{ .variable = size.node },
                 } });
 
-                if (static != null and position == .nested) try p.err(l_bracket, .static_non_outermost_array, .{});
                 return builder.finishQuals(array_qt);
             } else {
                 if (size.val.isZero(p.comp)) {
