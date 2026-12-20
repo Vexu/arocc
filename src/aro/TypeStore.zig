@@ -2082,6 +2082,7 @@ pub const Type = union(enum) {
             pub const Item = union(enum) {
                 field: Field,
                 bitfield_start: u64,
+                bitfield_padding: u64,
                 bitfield_end,
             };
 
@@ -2116,6 +2117,13 @@ pub const Type = union(enum) {
                         it.field_i += 1;
                         it.bitfield_start_offset = null;
                         return .bitfield_end;
+                    }
+
+                    // Unnamed bitfield acts as padding.
+                    if (field.name_tok == 0) {
+                        it.bitfield_start_offset = it.bitfield_start_offset.? + width;
+                        it.field_i += 1;
+                        return .{ .bitfield_padding = width };
                     }
 
                     // If this field's offset is greater than the maximum
@@ -2993,6 +3001,11 @@ pub fn dumpLayouts(comp: *const Compilation, term: std.Io.Terminal) std.Io.Termi
                 .bitfield_end => {
                     try term.setColor(ATTRIBUTE);
                     try w.writeAll("\n  }");
+                    continue;
+                },
+                .bitfield_padding => |size| {
+                    try term.setColor(ATTRIBUTE);
+                    try w.print("\n    padding({d})", .{size});
                     continue;
                 },
                 .bitfield_start => |size| {
