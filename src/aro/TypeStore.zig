@@ -2015,18 +2015,12 @@ pub const Type = union(enum) {
             field_decl: Node.OptIndex = .null,
 
             pub const Layout = extern struct {
-                /// `offset_bits` and `size_bits` should both be INVALID if and only if the field
-                /// is an unnamed bitfield. There is no way to reference an unnamed bitfield in C, so
-                /// there should be no way to observe these values. If it is used, this value will
-                /// maximize the chance that a safety-checked overflow will occur.
-                const INVALID = std.math.maxInt(u64);
-
                 /// The offset of the field, in bits, from the start of the struct.
-                offset_bits: u64 align(4) = INVALID,
+                offset_bits: u64 align(4),
                 /// The size, in bits, of the field.
                 ///
                 /// For bit-fields, this is the width of the field.
-                size_bits: u64 align(4) = INVALID,
+                size_bits: u64 align(4),
             };
         };
 

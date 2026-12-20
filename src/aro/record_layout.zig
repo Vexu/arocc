@@ -132,7 +132,7 @@ const SysVContext = struct {
         //     { offset: 8, size: 8 }d { size: 8, alignment: 8 }char,
         // }
         if (field.bit_width.unpack()) |bit_width| {
-            return self.layoutBitFieldMinGW(field_layout.size_bits, field_alignment_bits, field.name_tok != 0, bit_width);
+            return self.layoutBitFieldMinGW(field_layout.size_bits, field_alignment_bits, bit_width);
         } else {
             return self.layoutRegularFieldMinGW(field_layout.size_bits, field_alignment_bits);
         }
@@ -142,7 +142,6 @@ const SysVContext = struct {
         self: *SysVContext,
         ty_size_bits: u64,
         field_alignment_bits: u64,
-        is_named: bool,
         width: u64,
     ) !FieldLayout {
         std.debug.assert(width <= ty_size_bits); // validated in parser
@@ -151,7 +150,6 @@ const SysVContext = struct {
         // See test case 0070.
         if (self.is_union) {
             self.size_bits = @max(self.size_bits, width);
-            if (!is_named) return .{};
             return .{
                 .offset_bits = 0,
                 .size_bits = width,
@@ -168,7 +166,6 @@ const SysVContext = struct {
                 if (ongoing.size_bits == ty_size_bits and ongoing.unused_size_bits >= width) {
                     const offset_bits = self.size_bits - ongoing.unused_size_bits;
                     ongoing.unused_size_bits -= width;
-                    if (!is_named) return .{};
                     return .{
                         .offset_bits = offset_bits,
                         .size_bits = width,
@@ -183,7 +180,6 @@ const SysVContext = struct {
         }
         const offset_bits = try alignForward(self.size_bits, field_alignment_bits);
         self.size_bits = if (width == 0) offset_bits else try std.math.add(u64, offset_bits, ty_size_bits);
-        if (!is_named) return .{};
         return .{
             .offset_bits = offset_bits,
             .size_bits = width,
@@ -367,7 +363,6 @@ const SysVContext = struct {
             self.aligned_bits = @max(self.aligned_bits, inherited_align_bits);
         }
 
-        if (!is_named) return .{};
         return .{
             .size_bits = bit_width,
             .offset_bits = offset_bits,
