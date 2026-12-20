@@ -4081,6 +4081,10 @@ const Declarator = struct {
             .func => |func_ty| {
                 const ret_qt = func_ty.return_type;
                 const child_res = try validateExtra(p, ret_qt, source_tok);
+                if (child_res == .nested_invalid) {
+                    // Discard malformed return type.
+                    p.comp.type_store.setFuncReturnType(cur, .invalid);
+                }
                 if (child_res != .normal) return child_res;
 
                 if (ret_qt.is(p.comp, .array)) try p.err(source_tok, .func_cannot_return_array, .{});
