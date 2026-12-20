@@ -25,6 +25,21 @@ void self_referential_initializer(void) {
     });
 }
 
+void jump_into_expression(void) {
+    int x = ({
+        loop:
+        goto loop;
+        1;
+    });
+    goto loop;
+}
+
+void jump_between_expressions(void) {
+    (void)({ goto next; });
+    (void)({ next: goto out; });
+out:;
+}
+
 /** manifest:
 syntax
 
@@ -35,4 +50,8 @@ statement expressions.c:11:8: warning: expression result unused [-Wunused-value]
 statement expressions.c:12:8: warning: expression result unused [-Wunused-value]
 statement expressions.c:12:11: warning: expression result unused [-Wunused-value]
 statement expressions.c:18:5: error: use of undeclared identifier 'z'
+statement expressions.c:34:5: error: cannot jump from this goto statement to its label
+statement expressions.c:29:13: note: jump enters a statement expression
+statement expressions.c:38:14: error: cannot jump from this goto statement to its label
+statement expressions.c:39:11: note: jump enters a statement expression
 */
