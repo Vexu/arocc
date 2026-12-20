@@ -1369,7 +1369,16 @@ pub const QualType = bitpack struct(u32) {
         try qt.printEpilogue(comp, true, w);
     }
 
+    pub fn printCompactArray(qt: QualType, comp: *const Compilation, desugar: bool, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        _ = try qt.printPrologueImpl(comp, desugar, true, w);
+        try qt.printEpilogue(comp, desugar, w);
+    }
+
     fn printPrologue(qt: QualType, comp: *const Compilation, desugar: bool, w: *std.Io.Writer) std.Io.Writer.Error!bool {
+        return qt.printPrologueImpl(comp, desugar, false, w);
+    }
+
+    fn printPrologueImpl(qt: QualType, comp: *const Compilation, desugar: bool, compact_array: bool, w: *std.Io.Writer) std.Io.Writer.Error!bool {
         loop: switch (qt.type(comp)) {
             .pointer => |pointer| {
                 const simple = try pointer.child.printPrologue(comp, desugar, w);
@@ -1428,8 +1437,8 @@ pub const QualType = bitpack struct(u32) {
                     try w.writeAll("volatile");
                 }
 
-                const simple = try array.elem.printPrologue(comp, desugar, w);
-                if (simple) try w.writeByte(' ');
+                const simple = try array.elem.printPrologueImpl(comp, desugar, compact_array, w);
+                if (simple and !compact_array) try w.writeByte(' ');
                 return false;
             },
             .typeof => |typeof| if (desugar) {

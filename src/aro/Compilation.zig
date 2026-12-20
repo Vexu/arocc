@@ -145,6 +145,7 @@ diagnostics: *Diagnostics,
 
 sources: std.array_hash_map.String(Source) = .empty,
 source_aliases: std.ArrayList(Source) = .empty,
+long_macro_names: ?*std.ArrayList(LongMacroName) = null,
 /// Allocated into `gpa`, but keys are externally managed.
 search_path: std.ArrayList(Include) = .empty,
 /// Allocated into `gpa`, but keys are externally managed.
@@ -166,6 +167,11 @@ pragma_handlers: std.array_hash_map.String(*Pragma) = .empty,
 /// If this is not null, the directory containing the specified Source will be searched for includes
 /// Used by MS extensions which allow searching for includes relative to the directory of the main source file.
 ms_cwd_source_id: ?Source.Id = null,
+
+const LongMacroName = struct {
+    len: u32,
+    line: u32,
+};
 
 pub const InitOptions = struct {
     gpa: Allocator,
@@ -237,6 +243,10 @@ pub fn deinit(comp: *Compilation) void {
     }
     comp.sources.deinit(gpa);
     comp.source_aliases.deinit(gpa);
+    if (comp.long_macro_names) |entries| {
+        entries.deinit(gpa);
+        gpa.destroy(entries);
+    }
     comp.search_path.deinit(gpa);
     comp.embed_dirs.deinit(gpa);
     comp.pragma_handlers.deinit(gpa);
@@ -246,6 +256,49 @@ pub fn deinit(comp: *Compilation) void {
     comp.interner.deinit(gpa);
     comp.type_store.deinit(gpa);
     comp.* = undefined;
+}
+
+pub fn macroInvocation(comp: *Compilation, loc: Source.Location, name_len: u32) Allocator.Error!Source.Location {
+    // Generated locations are not retained in expansion backtraces.
+    if (loc.id.index == .generated) return loc;
+    const overflow = Source.Id.long_macro_name;
+    var result = loc;
+    result.id.macro_name_len = @intCast(@min(name_len, overflow));
+    if (name_len >= overflow) {
+        const entry: LongMacroName = .{ .len = name_len, .line = loc.line };
+        const entries = comp.long_macro_names orelse init: {
+            const list = try comp.gpa.create(std.ArrayList(LongMacroName));
+            list.* = .empty;
+            comp.long_macro_names = list;
+            break :init list;
+        };
+        // Repeated expansion of the same spelling can reuse the last entry.
+        if (entries.last()) |last| {
+            if (std.meta.eql(last, entry)) {
+                result.line = @intCast(entries.items.len - 1);
+                return result;
+            }
+        }
+        result.line = std.math.cast(u32, entries.items.len) orelse return error.OutOfMemory;
+        try entries.append(comp.gpa, entry);
+    }
+    return result;
+}
+
+pub fn expansionLine(comp: *const Compilation, loc: Source.Location) u32 {
+    return if (loc.id.macro_name_len == Source.Id.long_macro_name)
+        comp.long_macro_names.?.items[loc.line].line
+    else
+        loc.line;
+}
+
+pub fn expansionMacroName(comp: *const Compilation, loc: Source.Location) ?[]const u8 {
+    const len: u32 = switch (loc.id.macro_name_len) {
+        0 => return null,
+        Source.Id.long_macro_name => comp.long_macro_names.?.items[loc.line].len,
+        else => |len| len,
+    };
+    return comp.getSource(loc.id).buf[loc.byte_offset..][0..len];
 }
 
 pub fn internString(comp: *Compilation, str: []const u8) Allocator.Error!StringInterner.StringId {

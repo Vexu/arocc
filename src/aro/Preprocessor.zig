@@ -1868,6 +1868,7 @@ fn getPasteArgs(args: []const TokenWithExpansionLocs) []const TokenWithExpansion
 fn expandFuncMacro(
     pp: *Preprocessor,
     macro_tok: TokenWithExpansionLocs,
+    macro_name_len: u32,
     func_macro: *const Macro,
     args: *const MacroArguments,
     expanded_args: *const MacroArguments,
@@ -1875,6 +1876,7 @@ fn expandFuncMacro(
     eval_ctx: EvalContext,
 ) MacroError!ExpandBuf {
     const gpa = pp.comp.gpa;
+    const invocation_loc = try pp.comp.macroInvocation(macro_tok.loc, macro_name_len);
     var buf: ExpandBuf = .empty;
     errdefer buf.deinit(gpa);
     try buf.ensureTotalCapacity(gpa, func_macro.tokens.len);
@@ -1934,16 +1936,16 @@ fn expandFuncMacro(
             .macro_param_no_expand => {
                 const slice = getPasteArgs(args.items[raw.end]);
                 const raw_loc = Source.Location{ .id = raw.source, .byte_offset = raw.start, .line = raw.line };
-                try bufCopyTokens(gpa, &buf, slice, &.{raw_loc});
+                try bufCopyTokens(gpa, &buf, slice, &.{raw_loc.asMacroParameter()});
             },
             .macro_param => {
                 const arg = expanded_args.items[raw.end];
                 const raw_loc = Source.Location{ .id = raw.source, .byte_offset = raw.start, .line = raw.line };
-                try bufCopyTokens(gpa, &buf, arg, &.{raw_loc});
+                try bufCopyTokens(gpa, &buf, arg, &.{raw_loc.asMacroParameter()});
             },
             .keyword_va_args => {
                 const raw_loc = Source.Location{ .id = raw.source, .byte_offset = raw.start, .line = raw.line };
-                try bufCopyTokens(gpa, &buf, expanded_variable_arguments.items, &.{raw_loc});
+                try bufCopyTokens(gpa, &buf, expanded_variable_arguments.items, &.{raw_loc.asMacroParameter()});
             },
             .keyword_va_opt => {
                 try pp.expandVaOpt(&buf, raw, variable_arguments.items.len != 0);
@@ -2196,7 +2198,7 @@ fn expandFuncMacro(
                                 .byte_offset = maybe_va_args.start,
                                 .line = maybe_va_args.line,
                             };
-                            try bufCopyTokens(gpa, &buf, expanded_variable_arguments.items, &.{raw_loc});
+                            try bufCopyTokens(gpa, &buf, expanded_variable_arguments.items, &.{raw_loc.asMacroParameter()});
                         }
                         continue;
                     }
@@ -2211,7 +2213,7 @@ fn expandFuncMacro(
 
     const macro_expansion_locs = macro_tok.expansionSlice();
     for (buf.items) |*tok| {
-        try tok.addExpansionLocation(gpa, &.{macro_tok.loc});
+        try tok.addExpansionLocation(gpa, &.{invocation_loc});
         try tok.addExpansionLocation(gpa, macro_expansion_locs);
         if (tok.id.shouldTrackHideset(.func)) {
             const new_hideset = try pp.hideset.@"union"(pp.hideset.get(tok.loc), hideset);
@@ -2567,7 +2569,7 @@ fn expandMacroExhaustive(
                         expanded_args.appendAssumeCapacity(try expand_buf.toOwnedSlice(gpa));
                     }
 
-                    var res = try pp.expandFuncMacro(macro_tok, macro, &args, &expanded_args, hs, eval_ctx);
+                    var res = try pp.expandFuncMacro(macro_tok, @intCast(expanded.len), macro, &args, &expanded_args, hs, eval_ctx);
                     defer res.deinit(gpa);
                     const tokens_added = res.items.len;
                     const tokens_removed = macro_scan_idx - idx + 1;
@@ -2581,6 +2583,7 @@ fn expandMacroExhaustive(
                     idx += tokens_added;
                     do_rescan = true;
                 } else {
+                    const invocation_loc = try pp.comp.macroInvocation(macro_tok.loc, @intCast(expanded.len));
                     var res = try pp.expandObjMacro(macro);
                     defer res.deinit(gpa);
 
@@ -2590,7 +2593,7 @@ fn expandMacroExhaustive(
                     var increment_idx_by = res.items.len;
                     for (res.items, 0..) |*tok, i| {
                         tok.flags.is_macro_arg = macro_tok.flags.is_macro_arg;
-                        try tok.addExpansionLocation(gpa, &.{macro_tok.loc});
+                        try tok.addExpansionLocation(gpa, &.{invocation_loc});
                         try tok.addExpansionLocation(gpa, macro_expansion_locs);
 
                         if (tok.id.shouldTrackHideset(.obj)) {
@@ -2653,7 +2656,7 @@ fn unescapeUcn(pp: *Preprocessor, tok: TokenWithExpansionLocs) !TokenWithExpansi
                     .max_codepoint = 0x10ffff,
                     .loc = tok.loc,
                     .expansion_locs = tok.expansionSlice(),
-                    .diagnose_incorrect_encoding = false,
+                    .encoding = .{ .context = .identifier },
                 };
                 while (try identifier_parser.next()) |decoded| {
                     switch (decoded) {

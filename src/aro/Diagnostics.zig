@@ -545,6 +545,100 @@ pub fn addWithLocation(
     if (copy.kind == .@"fatal error") return error.FatalError;
 }
 
+pub fn addWithByteLocation(d: *Diagnostics, comp: *const Compilation, msg: Message, locs: []const Source.Location) Compilation.Error!void {
+    var copy = msg;
+    copy.effective_kind = d.effectiveKind(copy);
+    if (copy.effective_kind == .off) return;
+
+    const first_arg = for (locs, 0..) |frame, i| {
+        if (frame.id.macro_parameter) break i;
+    } else locs.len;
+    const spelling = msg.location.?;
+    if (first_arg != 0) copy.location = locs[first_arg - 1].expandByteColumn(comp);
+    try d.addMessage(copy);
+    if (locs.len != 0) try d.addByteExpansionNotes(comp, spelling, locs, first_arg);
+    if (copy.kind == .@"fatal error") return error.FatalError;
+}
+
+fn addByteExpansionNotes(
+    d: *Diagnostics,
+    comp: *const Compilation,
+    original: Source.ExpandedLocation,
+    locs: []const Source.Location,
+    first_arg: usize,
+) Compilation.Error!void {
+    const Note = struct {
+        loc: u8,
+        invocation: u8,
+
+        fn hasInvocation(notes: []const @This(), locations: []const Source.Location, invocation: Source.Location, compilation: *const Compilation) bool {
+            for (notes) |note| if (locations[note.invocation].eql(invocation, compilation)) return true;
+            return false;
+        }
+    };
+    const max_locs = @import("Tree.zig").TokenWithExpansionLocs.max_expansion_locs;
+    var note_storage: [max_locs]Note = undefined;
+    var notes: std.ArrayList(Note) = .initBuffer(&note_storage);
+    const spelling: u8 = @intCast(locs.len);
+
+    var i = first_arg;
+    while (i > 0) {
+        i -= 1;
+        notes.appendAssumeCapacity(.{ .loc = if (i == 0) spelling else @intCast(i - 1), .invocation = @intCast(i) });
+    }
+
+    // A parameter frame is a note in its owning macro's definition. If the
+    // invocation itself was expanded, show that expansion first, unless its
+    // invocation has already been reported while tracing the argument.
+    var param = first_arg;
+    while (param + 1 < locs.len) {
+        var next = param + 1;
+        while (next < locs.len and !locs[next].id.macro_parameter) : (next += 1) {}
+        if (next != param + 1) {
+            var j = next - 1;
+            while (j > param + 1) : (j -= 1) {
+                if (!Note.hasInvocation(notes.items, locs, locs[j], comp)) {
+                    notes.appendAssumeCapacity(.{ .loc = @intCast(j - 1), .invocation = @intCast(j) });
+                }
+            }
+            if (!Note.hasInvocation(notes.items, locs, locs[param + 1], comp)) {
+                notes.appendAssumeCapacity(.{ .loc = @intCast(param), .invocation = @intCast(param + 1) });
+            }
+        }
+        param = next;
+    }
+
+    const limit = d.macro_backtrace_limit;
+    const skip = if (limit == 0) 0 else notes.items.len -| limit;
+    for (notes.items, 0..) |note, n| {
+        if (skip != 0 and n == limit / 2) {
+            var buf: [128]u8 = undefined;
+            try d.addMessage(.{
+                .kind = .note,
+                .effective_kind = .note,
+                .text = mem.print(&buf, "(skipping {d} expansions in backtrace; use -fmacro-backtrace-limit=0 to see all)", .{skip}) catch unreachable,
+                .location = null,
+            });
+        }
+        if (skip != 0 and n >= limit / 2 and n < limit / 2 + skip) continue;
+        const location = if (note.loc == spelling) original else locs[note.loc].expandByteColumn(comp);
+        try d.addExpansionNote(comp, location, locs[note.invocation]);
+    }
+}
+
+fn addExpansionNote(d: *Diagnostics, comp: *const Compilation, location: Source.ExpandedLocation, macro_use: Source.Location) Compilation.Error!void {
+    var msg: Message = .{ .kind = .note, .effective_kind = .note, .location = location, .text = "expanded from here" };
+    if (comp.expansionMacroName(macro_use)) |name| {
+        var buf: [128]u8 = undefined;
+        var bfa: std.heap.BufferFirstAllocator = .init(&buf, comp.gpa);
+        const allocator = bfa.allocator();
+        msg.text = try std.fmt.allocPrint(allocator, "expanded from macro '{s}'", .{name});
+        defer allocator.free(msg.text);
+        return d.addMessage(msg);
+    }
+    try d.addMessage(msg);
+}
+
 pub fn formatArgs(w: *std.Io.Writer, fmt: []const u8, args: anytype) std.Io.Writer.Error!void {
     var i: usize = 0;
     inline for (comptime std.meta.fieldNames(@TypeOf(args))) |arg_name| {

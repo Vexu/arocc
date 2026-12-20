@@ -88,7 +88,7 @@ pub const Token = struct {
 };
 
 pub const TokenWithExpansionLocs = struct {
-    const max_expansion_locs = 64;
+    pub const max_expansion_locs = 64;
 
     id: Token.Id,
     flags: bitpack struct {

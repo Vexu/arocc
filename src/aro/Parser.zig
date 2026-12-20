@@ -501,7 +501,7 @@ fn formatArgs(p: *Parser, w: *Io.Writer, fmt: []const u8, args: anytype) !void {
         i += switch (@TypeOf(arg)) {
             []const u8 => try Diagnostics.formatString(w, fmt[i..], arg),
             Tree.Token.Id => try formatTokenId(w, fmt[i..], arg),
-            QualType => try p.formatQualType(w, fmt[i..], arg),
+            QualType => try p.formatQualType(w, fmt[i..], arg, false),
             Result => try p.formatResult(w, fmt[i..], arg),
             *Result => try p.formatResult(w, fmt[i..], arg.*),
             Enumerator, *Enumerator => try p.formatResult(w, fmt[i..], .{
@@ -528,10 +528,10 @@ fn formatTokenId(w: *Io.Writer, fmt: []const u8, tok_id: Tree.Token.Id) !usize {
     return i;
 }
 
-fn formatQualType(p: *Parser, w: *Io.Writer, fmt: []const u8, qt: QualType) !usize {
+fn formatQualType(p: *Parser, w: *Io.Writer, fmt: []const u8, qt: QualType, compact_array: bool) !usize {
     const i = Diagnostics.templateIndex(w, fmt, "{qt}");
     try w.writeByte('\'');
-    try qt.print(p.comp, w);
+    if (compact_array) try qt.printCompactArray(p.comp, false, w) else try qt.print(p.comp, w);
     try w.writeByte('\'');
 
     if (qt.isAuto()) return i;
@@ -541,11 +541,20 @@ fn formatQualType(p: *Parser, w: *Io.Writer, fmt: []const u8, qt: QualType) !usi
         try w.writeAll("' values)");
     } else if (qt.shouldDesugar(p.comp)) {
         try w.writeAll(" (aka '");
-        try qt.printDesugared(p.comp, w);
+        if (compact_array) try qt.printCompactArray(p.comp, true, w) else try qt.printDesugared(p.comp, w);
         try w.writeAll("')");
     }
     return i;
 }
+
+const CompactArrayType = struct {
+    parser: *Parser,
+    qt: QualType,
+
+    fn format(ctx: CompactArrayType, w: *Io.Writer, fmt: []const u8) !usize {
+        return ctx.parser.formatQualType(w, fmt, ctx.qt, true);
+    }
+};
 
 fn formatResult(p: *Parser, w: *Io.Writer, fmt: []const u8, res: Result) !usize {
     const i = Diagnostics.templateIndex(w, fmt, "{value}");
@@ -1934,7 +1943,8 @@ fn staticAssert(p: *Parser) Error!bool {
             try p.err(res_token, .static_assert_not_constant, .{});
         }
     } else {
-        if (!res.val.toBool(p.comp)) {
+        const invalid_message = if (str) |message| message.qt.isInvalid() else false;
+        if (!invalid_message and !res.val.toBool(p.comp)) {
             var bfa_buf: [1024]u8 = undefined;
             var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, gpa);
             var allocating: Io.Writer.Allocating = .init(bfa.allocator());
@@ -5121,6 +5131,7 @@ fn coerceArrayInit(p: *Parser, item: Result, tok: TokenIndex, target: QualType) 
     const target_array_ty = target.get(p.comp, .array) orelse return false;
 
     const is_str_lit = p.nodeIs(item.node, .string_literal_expr);
+    if (is_str_lit and item.qt.isInvalid()) return true;
     const maybe_item_array_ty = item.qt.get(p.comp, .array);
     if (!is_str_lit and (!p.nodeIs(item.node, .compound_literal_expr) or maybe_item_array_ty == null)) {
         try p.err(tok, .array_init_str, .{});
@@ -9717,6 +9728,8 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
                 } else if (!operand_qt.hasIncompleteSize(p.comp)) {
                     // sizeof variable lenght array
                     qt = p.comp.type_store.size;
+                } else if (base_type.type == .array) {
+                    try p.err(if (opt_node != null) operand_tok else tok, .invalid_sizeof, .{CompactArrayType{ .parser = p, .qt = operand_qt }});
                 } else {
                     try p.err(tok, .invalid_sizeof, .{operand_qt});
                 }
@@ -11191,6 +11204,7 @@ fn stringLiteral(p: *Parser) Error!Result {
     const literal_start = mem.alignForward(usize, strings_top, @backingInt(char_width));
     try p.strings.resize(gpa, literal_start);
 
+    var invalid_escape_encoding = false;
     while (p.tok_i < string_end) : (p.tok_i += 1) {
         const this_kind = text_literal.Kind.classify(p.tok_ids[p.tok_i], .string_literal).?;
         const slice = this_kind.contentSlice(p.tokSlice(p.tok_i));
@@ -11201,7 +11215,10 @@ fn stringLiteral(p: *Parser) Error!Result {
             .max_codepoint = 0x10ffff,
             .loc = p.pp.tokens.items(.loc)[p.tok_i],
             .expansion_locs = p.pp.expansionSlice(p.tok_i),
-            .incorrect_encoding_is_error = count > 1,
+            .encoding = .{
+                .context = if (string_kind == .char) .narrow_string else .prefixed_string,
+                .concatenated = count > 1,
+            },
         };
 
         try p.strings.ensureUnusedCapacity(gpa, (slice.len + 1) * @backingInt(char_width)); // +1 for null terminator
@@ -11239,9 +11256,7 @@ fn stringLiteral(p: *Parser) Error!Result {
                 }
             },
             .improperly_encoded => |bytes| {
-                if (count > 1) {
-                    return error.ParsingFailed;
-                }
+                if (char_literal_parser.errored) return error.ParsingFailed;
                 p.strings.appendSliceAssumeCapacity(bytes);
             },
             .utf8_text => |view| {
@@ -11264,7 +11279,24 @@ fn stringLiteral(p: *Parser) Error!Result {
                 }
             },
         };
+        invalid_escape_encoding = invalid_escape_encoding or char_literal_parser.encoding.invalid_escape_encoding;
     }
+
+    var literal: Node.CharLiteral = .{
+        .literal_tok = string_start,
+        .qt = .invalid,
+        .kind = switch (string_kind) {
+            .char, .unterminated => .ascii,
+            .wide => .wide,
+            .utf_8 => .utf8,
+            .utf_16 => .utf16,
+            .utf_32 => .utf32,
+        },
+    };
+    if (invalid_escape_encoding) {
+        return .{ .qt = .invalid, .node = try p.addNode(.{ .string_literal_expr = literal }) };
+    }
+
     p.strings.appendNTimesAssumeCapacity(0, @backingInt(char_width));
     const slice = p.strings.items[literal_start..];
 
@@ -11278,24 +11310,14 @@ fn stringLiteral(p: *Parser) Error!Result {
 
     const val = try Value.intern(p.comp, .{ .bytes = slice });
 
-    const array_qt = try p.comp.type_store.put(gpa, .{ .array = .{
+    literal.qt = try p.comp.type_store.put(gpa, .{ .array = .{
         .elem = string_kind.elementType(p.comp),
         .len = .{ .fixed = @divExact(slice.len, @backingInt(char_width)) },
     } });
     const res: Result = .{
-        .qt = array_qt,
+        .qt = literal.qt,
         .val = val,
-        .node = try p.addNode(.{ .string_literal_expr = .{
-            .literal_tok = string_start,
-            .qt = array_qt,
-            .kind = switch (string_kind) {
-                .char, .unterminated => .ascii,
-                .wide => .wide,
-                .utf_8 => .utf8,
-                .utf_16 => .utf16,
-                .utf_32 => .utf32,
-            },
-        } }),
+        .node = try p.addNode(.{ .string_literal_expr = literal }),
     };
     try res.putValue(p);
     return res;
@@ -11329,12 +11351,14 @@ fn charLiteral(p: *Parser) Error!?Result {
     };
     const parsed = try char_literal_parser.parse();
 
-    const char_literal_qt = char_kind.charLiteralType(p.comp);
+    // Do not expose a partially decoded character as a constant expression.
+    const valid = !char_literal_parser.encoding.invalid_escape_encoding;
+    const char_literal_qt: QualType = if (valid) char_kind.charLiteralType(p.comp) else .invalid;
     const res: Result = .{
         .qt = char_literal_qt,
-        .val = switch (parsed) {
+        .val = if (valid) switch (parsed) {
             inline else => |v| try Value.int(v, p.comp),
-        },
+        } else .{},
         .node = try p.addNode(.{ .char_literal = .{
             .qt = char_literal_qt,
             .literal_tok = literal,
@@ -11347,7 +11371,7 @@ fn charLiteral(p: *Parser) Error!?Result {
             },
         } }),
     };
-    try p.tree.value_map.put(p.comp.gpa, res.node, res.val);
+    if (valid) try p.tree.value_map.put(p.comp.gpa, res.node, res.val);
     return res;
 }
 

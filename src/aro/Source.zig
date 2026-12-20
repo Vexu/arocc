@@ -1,12 +1,20 @@
 const std = @import("std");
+const Compilation = @import("Compilation.zig");
 
 pub const Id = bitpack struct(u32) {
-    index: enum(u31) {
-        unused = std.math.maxInt(u31) - 0,
-        generated = std.math.maxInt(u31) - 1,
+    index: enum(u24) {
+        unused = std.math.maxInt(u24) - 0,
+        generated = std.math.maxInt(u24) - 1,
         _,
     },
     alias: bool = false,
+    /// Expansion metadata shares the source ID word to keep Location at 12 bytes.
+    macro_parameter: bool = false,
+    /// Zero for non-invocations; the maximum value means the length is stored separately.
+    macro_name_len: MacroNameLen = 0,
+
+    pub const MacroNameLen = u6;
+    pub const long_macro_name = std.math.maxInt(MacroNameLen);
 
     pub const unused: Id = .{ .index = .unused };
     pub const generated: Id = .{ .index = .generated };
@@ -25,15 +33,38 @@ pub const Kind = enum {
 pub const Location = struct {
     id: Id = .unused,
     byte_offset: u32 = 0,
+    /// For long macro names in expansion frames, this indexes Compilation.long_macro_names.
     line: u32 = 0,
 
-    pub fn eql(a: Location, b: Location) bool {
-        return a.id == b.id and a.byte_offset == b.byte_offset and a.line == b.line;
+    pub fn asMacroParameter(loc: Location) Location {
+        return .{
+            .id = .{
+                .index = loc.id.index,
+                .alias = loc.id.alias,
+                .macro_parameter = true,
+                .macro_name_len = loc.id.macro_name_len,
+            },
+            .byte_offset = loc.byte_offset,
+            .line = loc.line,
+        };
     }
 
-    pub fn expand(loc: Location, comp: *const @import("Compilation.zig")) ExpandedLocation {
-        const source = comp.getSource(loc.id);
-        return source.lineCol(loc);
+    pub fn eql(a: Location, b: Location, comp: *const Compilation) bool {
+        return a.id == b.id and a.byte_offset == b.byte_offset and comp.expansionLine(a) == comp.expansionLine(b);
+    }
+
+    pub fn expand(loc: Location, comp: *const Compilation) ExpandedLocation {
+        return loc.expandImpl(comp, false);
+    }
+
+    pub fn expandByteColumn(loc: Location, comp: *const Compilation) ExpandedLocation {
+        return loc.expandImpl(comp, true);
+    }
+
+    fn expandImpl(loc: Location, comp: *const Compilation, byte_column: bool) ExpandedLocation {
+        var result = comp.getSource(loc.id).lineColImpl(loc, byte_column);
+        result.line_no = comp.expansionLine(loc);
+        return result;
     }
 };
 
@@ -62,6 +93,10 @@ kind: Kind,
 umbrella_framework_path: ?[]const u8 = null,
 
 pub fn lineCol(source: Source, loc: Location) ExpandedLocation {
+    return source.lineColImpl(loc, false);
+}
+
+fn lineColImpl(source: Source, loc: Location, byte_column: bool) ExpandedLocation {
     var start: usize = 0;
     // find the start of the line which is either a newline or a splice
     if (std.mem.findScalarLast(u8, source.buf[0..loc.byte_offset], '\n')) |some| start = some + 1;
@@ -113,7 +148,7 @@ pub fn lineCol(source: Source, loc: Location) ExpandedLocation {
         .path = source.path,
         .line = source.buf[start..nl],
         .line_no = loc.line,
-        .col = col,
+        .col = if (byte_column) @intCast(loc.byte_offset - start + 1) else col,
         .width = width,
         .end_with_splice = end_with_splice,
         .kind = source.kind,

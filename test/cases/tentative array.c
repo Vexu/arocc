@@ -15,5 +15,5 @@ _Static_assert(sizeof arr == 3 * sizeof(int),"");
 /** manifest:
 syntax
 
-tentative array.c:3:16: error: invalid application of 'sizeof' to an incomplete type 'int []'
+tentative array.c:3:23: error: invalid application of 'sizeof' to an incomplete type 'int[]'
 */
