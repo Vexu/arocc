@@ -345,6 +345,16 @@ pub const undeclared_label: Diagnostic = .{
     .kind = .@"error",
 };
 
+pub const goto_into_stmt_expr: Diagnostic = .{
+    .fmt = "cannot jump from this goto statement to its label",
+    .kind = .@"error",
+};
+
+pub const jump_enters_stmt_expr: Diagnostic = .{
+    .fmt = "jump enters a statement expression",
+    .kind = .note,
+};
+
 pub const case_not_in_switch: Diagnostic = .{
     .fmt = "'{s}' statement not in a switch statement",
     .kind = .@"error",

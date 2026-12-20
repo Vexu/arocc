@@ -103,8 +103,18 @@ const Switch = struct {
 
 const Label = union(enum) {
     unresolved_goto: TokenIndex,
-    label: Node.Index,
+    label: Definition,
     named_break: TokenIndex,
+
+    const Definition = struct {
+        node: Node.Index,
+        stmt_expr: ?TokenIndex,
+    };
+};
+
+const StmtExprScope = struct {
+    l_paren: TokenIndex,
+    parent: ?*const StmtExprScope,
 };
 
 const InitContext = enum {
@@ -231,6 +241,7 @@ record: struct {
 record_members: std.ArrayList(struct { tok: TokenIndex, name: StringId }) = .empty,
 
 @"switch": ?*Switch = null,
+stmt_expr: ?*const StmtExprScope = null,
 in_loop: bool = false,
 pragma_pack: ?u8 = null,
 string_ids: struct {
@@ -873,14 +884,14 @@ fn completesTentativeArray(p: *Parser, name: StringId, qt: QualType) bool {
     return qt.eqlQualified(prev.qt, p.comp);
 }
 
-fn findLabel(p: *Parser, name: []const u8) ?TokenIndex {
+fn findLabel(p: *Parser, name: []const u8) ?Label.Definition {
     for (p.labels.items) |item| {
         switch (item) {
             .label => |l| {
-                const prev_label = l.tok(&p.tree);
+                const prev_label = l.node.tok(&p.tree);
                 if (mem.eql(u8, p.tokSlice(prev_label), name)) {
-                    p.markUsed(l);
-                    return prev_label;
+                    p.markUsed(l.node);
+                    return l;
                 }
             },
             .unresolved_goto => {},
@@ -888,6 +899,17 @@ fn findLabel(p: *Parser, name: []const u8) ?TokenIndex {
         }
     }
     return null;
+}
+
+fn checkGoto(p: *Parser, goto_tok: TokenIndex, stmt_expr: ?TokenIndex) Error!void {
+    const target = stmt_expr orelse return;
+    // The later of the goto and label is being parsed. Both must be inside the target expression.
+    var scope = p.stmt_expr;
+    while (scope) |s| : (scope = s.parent) {
+        if (s.l_paren == target and goto_tok > target) return;
+    }
+    try p.err(goto_tok, .goto_into_stmt_expr, .{});
+    try p.err(target, .jump_enters_stmt_expr, .{});
 }
 
 fn nodeIs(p: *Parser, node: Node.Index, comptime tag: std.meta.Tag(Tree.Node)) bool {
@@ -5921,7 +5943,9 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
         }
         const name_tok = try p.expectIdentifier();
         const str = p.tokSlice(name_tok);
-        if (p.findLabel(str) == null) {
+        if (p.findLabel(str)) |label| {
+            try p.checkGoto(goto_tok, label.stmt_expr);
+        } else {
             try p.labels.append(gpa, .{ .unresolved_goto = name_tok });
         }
         _ = try p.expectToken(.semicolon);
@@ -6092,16 +6116,19 @@ fn labeledStmt(p: *Parser) Error!?Node.Index {
 
         if (p.findLabel(str)) |some| {
             try p.err(name_tok, .duplicate_label, .{str});
-            try p.err(some, .previous_label, .{str});
+            try p.err(some.node.tok(&p.tree), .previous_label, .{str});
         } else {
             p.label_count += 1;
-            try p.labels.append(p.comp.gpa, .{ .label = labeled_stmt });
+            const stmt_expr = if (p.stmt_expr) |s| s.l_paren else null;
+            try p.labels.append(p.comp.gpa, .{ .label = .{ .node = labeled_stmt, .stmt_expr = stmt_expr } });
             var i: usize = 0;
             var any_unresolved = false;
             while (i < p.labels.items.len) {
                 if (p.labels.items[i] == .unresolved_goto and
                     mem.eql(u8, p.tokSlice(p.labels.items[i].unresolved_goto), str))
                 {
+                    const goto_tok = p.labels.items[i].unresolved_goto - 1;
+                    if (p.tok_ids[goto_tok] == .keyword_goto) try p.checkGoto(goto_tok, stmt_expr);
                     any_unresolved = true;
                     _ = p.labels.swapRemove(i);
                 } else i += 1;
@@ -10785,6 +10812,10 @@ fn primaryExpr(p: *Parser, eval: bool) Error!?Result {
                     try p.err(l_brace, .stmt_expr_not_allowed_file_scope, .{});
                     return error.ParsingFailed;
                 }
+                const scope: StmtExprScope = .{ .l_paren = l_paren, .parent = p.stmt_expr };
+                p.stmt_expr = &scope;
+                defer p.stmt_expr = scope.parent;
+
                 var opt_node: ?Node.Index = null;
                 const body_node = (try p.compoundStmt(false, &opt_node)).?; // compoundStmt only returns null if .l_brace isn't the first token
 
