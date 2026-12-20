@@ -4650,6 +4650,12 @@ const IndexList = std.ArrayList(u64);
 
 /// initializerItems : designation? initializer (',' designation? initializer)* ','?
 fn initializerItem(p: *Parser, il: *InitList, init_qt: QualType, l_brace: TokenIndex) Error!void {
+    if (init_qt.nonAtomic(p.comp).is(p.comp, .storage_float)) {
+        try p.err(l_brace, .storage_float_init, .{init_qt});
+        p.skipTo(.r_brace);
+        return error.ParsingFailed;
+    }
+
     const gpa = p.comp.gpa;
     const is_scalar = !init_qt.isInvalid() and init_qt.scalarKind(p.comp) != .none;
 
@@ -7904,19 +7910,12 @@ pub const Result = struct {
             // everything can cast to void
             cast_kind = .to_void;
             res.val = .{};
-        } else if (res.qt.is(p.comp, .void)) {
+        } else if (dest_qt.is(p.comp, .storage_float)) {
+            try p.err(l_paren, .invalid_cast_type, .{dest_qt});
+            return error.ParsingFailed;
+        } else if (res.qt.is(p.comp, .void) or res.qt.is(p.comp, .storage_float)) {
             try p.err(operand_tok, .invalid_cast_operand_type, .{res.qt});
             return error.ParsingFailed;
-        } else if (dest_qt.is(p.comp, .storage_float) or res.qt.is(p.comp, .storage_float)) {
-            if (dest_qt.is(p.comp, .storage_float) and dest_qt.eql(res.qt, p.comp)) {
-                cast_kind = .no_op;
-            } else if (dest_qt.is(p.comp, .storage_float)) {
-                try p.err(l_paren, .invalid_cast_type, .{dest_qt});
-                return error.ParsingFailed;
-            } else {
-                try p.err(operand_tok, .invalid_cast_operand_type, .{res.qt});
-                return error.ParsingFailed;
-            }
         } else if (dest_vec and src_vec) {
             if (dest_qt.eql(res.qt, p.comp)) {
                 cast_kind = .no_op;
@@ -8275,9 +8274,9 @@ pub const Result = struct {
                 return;
             }
         } else if (dest_unqual.is(p.comp, .storage_float)) {
-            // Storage floats are copy-only; conversions from other scalar types
-            // are diagnosed by the common switch statement below this
-            // large if/else block
+            // Storage floats are copy-only. Don't propagate an incompatible
+            // initializer's value to a const or constexpr declaration.
+            res.val = .{};
         } else if (dest_sk.isPointer() and dest_sk != .block_pointer) {
             if (src_sk == .nullptr_t or res.val.isZero(p.comp)) {
                 try res.nullToPointer(p, dest_unqual);
@@ -9835,8 +9834,8 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             const scalar_kind = operand.qt.scalarKind(p.comp);
             if (!scalar_kind.isArithmetic()) {
                 try p.err(imag_tok, .invalid_imag, .{operand.qt});
-            }
-            if (!scalar_kind.isReal()) {
+                operand.val = .{};
+            } else if (!scalar_kind.isReal()) {
                 operand.val = try operand.val.imaginaryPart(p.comp);
             } else switch (p.comp.langopts.emulate) {
                 .msvc => {}, // Doesn't support `_Complex` or `__imag` in the first place
@@ -9864,10 +9863,12 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             try operand.lvalConversion(p);
             if (!operand.qt.isInt(p.comp) and !operand.qt.isFloat(p.comp)) {
                 try p.err(real_tok, .invalid_real, .{operand.qt});
+                operand.val = .{};
+            } else {
+                // convert _Complex T to T
+                operand.qt = operand.qt.toReal(p.comp);
+                operand.val = try operand.val.realPart(p.comp);
             }
-            // convert _Complex T to T
-            operand.qt = operand.qt.toReal(p.comp);
-            operand.val = try operand.val.realPart(p.comp);
             try operand.un(p, .real_expr, tok);
             return operand;
         },
@@ -10060,7 +10061,11 @@ fn suffixExpr(p: *Parser, lhs: Result) Error!?Result {
                 try p.err(l_bracket, .invalid_subscript, .{});
             }
 
-            const item = try ptr.val.elem(index.val, p.comp);
+            // Value.elem only knows how to read integer bytes from strings.
+            const item: Value = if (!ptr.qt.isInvalid() and ptr.qt.isRealInt(p.comp))
+                try ptr.val.elem(index.val, p.comp)
+            else
+                .{};
 
             try ptr.saveValue(p);
             try index.saveValue(p);

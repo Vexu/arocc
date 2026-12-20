@@ -7,7 +7,7 @@ void foo(__mfp8 a, __mfp8 b) {
     int i = a;
     float f = a;
     __mfp8 x = 0;
-    (__mfp8){0};
+    -(__mfp8){0};
     a += b;
     a -= b;
     a *= b;
@@ -46,9 +46,26 @@ void foo(__mfp8 a, __mfp8 b) {
     take_mfp8(0);
     take_mfp8(1.0f);
     take_int(a);
+    typedef __mfp8 mfloat8_t;
+    (__mfp8)a;
+    (mfloat8_t)b;
+    (__mfp8){a};
+    (mfloat8_t){b};
+    (__mfp8){};
+    __mfp8 braced = {a};
+    __mfp8 nested[1] = {{a}};
     _Complex __mfp8 complex_mfp8;
 }
 
+void folding(__mfp8 a) {
+    const __mfp8 bad = 1;
+    static_assert(!__builtin_constant_p(bad));
+    -bad;
+    -(__imag__ a);
+    -(__real__ a);
+    static_assert(!__builtin_constant_p(((__mfp8 *)"a")[0]));
+    -((__mfp8 *)"a")[0];
+}
 
 /** manifest:
 syntax
@@ -62,7 +79,7 @@ __mfp8 invalid.c:6:9: error: statement requires expression with scalar type ('__
 __mfp8 invalid.c:7:13: error: initializing 'int' from incompatible type '__mfp8'
 __mfp8 invalid.c:8:15: error: initializing 'float' from incompatible type '__mfp8'
 __mfp8 invalid.c:9:16: error: initializing '__mfp8' from incompatible type 'int'
-__mfp8 invalid.c:10:14: error: initializing '__mfp8' from incompatible type 'int'
+__mfp8 invalid.c:10:14: error: illegal initializer type '__mfp8'
 __mfp8 invalid.c:11:7: error: invalid operands to binary expression ('__mfp8' and '__mfp8')
 __mfp8 invalid.c:12:7: error: invalid operands to binary expression ('__mfp8' and '__mfp8')
 __mfp8 invalid.c:13:7: error: invalid operands to binary expression ('__mfp8' and '__mfp8')
@@ -96,6 +113,20 @@ __mfp8 invalid.c:47:15: error: passing 'float' to parameter of incompatible type
 __mfp8 invalid.c:44:20: note: passing argument to parameter here
 __mfp8 invalid.c:48:14: error: passing '__mfp8' to parameter of incompatible type 'int'
 __mfp8 invalid.c:45:19: note: passing argument to parameter here
-__mfp8 invalid.c:49:5: warning: plain '_Complex' requires a type specifier; assuming '_Complex double'
-__mfp8 invalid.c:49:21: error: expected ';', found 'an identifier'
+__mfp8 invalid.c:50:5: error: cannot cast to non arithmetic or pointer type '__mfp8'
+__mfp8 invalid.c:51:5: error: cannot cast to non arithmetic or pointer type 'mfloat8_t' (aka '__mfp8')
+__mfp8 invalid.c:52:13: error: illegal initializer type '__mfp8'
+__mfp8 invalid.c:53:16: error: illegal initializer type 'mfloat8_t' (aka '__mfp8')
+__mfp8 invalid.c:54:13: error: illegal initializer type '__mfp8'
+__mfp8 invalid.c:55:21: error: illegal initializer type '__mfp8'
+__mfp8 invalid.c:56:25: error: illegal initializer type '__mfp8'
+__mfp8 invalid.c:57:5: warning: plain '_Complex' requires a type specifier; assuming '_Complex double'
+__mfp8 invalid.c:57:21: error: expected ';', found 'an identifier'
+__mfp8 invalid.c:61:24: error: initializing '__mfp8' from incompatible type 'int'
+__mfp8 invalid.c:63:5: error: invalid argument type '__mfp8' to unary expression
+__mfp8 invalid.c:64:7: error: invalid type '__mfp8' to __imag operator
+__mfp8 invalid.c:64:5: error: invalid argument type '__mfp8' to unary expression
+__mfp8 invalid.c:65:7: error: invalid type '__mfp8' to __real operator
+__mfp8 invalid.c:65:5: error: invalid argument type '__mfp8' to unary expression
+__mfp8 invalid.c:67:5: error: invalid argument type '__mfp8' to unary expression
 */
