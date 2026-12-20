@@ -1491,6 +1491,7 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
                 return true;
             },
         }
+        const errors_before_function = p.diagnostics.errors;
         if (p.func.qt != null) try p.err(p.tok_i, .func_not_in_root, .{});
 
         const interned_declarator_name = try p.comp.internString(p.tokSlice(init_d.d.name));
@@ -1689,6 +1690,9 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
             p.computed_goto_tok = null;
         }
         try p.diagnoseUnusedLocals();
+        if (func.qt == null and p.diagnostics.errors == errors_before_function) {
+            try p.diagnoseInfiniteRecursion(decl_node, function.body.?);
+        }
         return true;
     }
 
@@ -6445,6 +6449,25 @@ fn pointerValue(p: *Parser, node: Node.Index, offset: Value) !Value {
 }
 
 const NoreturnKind = enum { no, yes, complex };
+
+fn diagnoseInfiniteRecursion(p: *Parser, function_node: Node.Index, body: Node.Index) Compilation.Error!void {
+    const diagnostics = p.diagnostics;
+    if (diagnostics.state.ignore_warnings) return;
+    if (diagnostics.state.options.get(.@"infinite-recursion")) |kind| {
+        if (kind == .off) return;
+    } else if (!diagnostics.state.enable_all_warnings) return;
+
+    const CFG = @import("CFG.zig");
+    const gpa = p.comp.gpa;
+    var cfg = CFG.build(&p.tree, gpa, body) catch |e| switch (e) {
+        error.UnsupportedControlFlow => return,
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+    defer cfg.deinit(gpa);
+    if (try cfg.hasInfiniteRecursion(&p.tree, gpa, function_node)) {
+        try p.err(body.tok(&p.tree), .infinite_recursion, .{});
+    }
+}
 
 fn nodeIsNoreturn(p: *Parser, node: Node.Index) NoreturnKind {
     switch (node.get(&p.tree)) {
