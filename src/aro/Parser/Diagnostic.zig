@@ -2503,7 +2503,7 @@ pub const invalid_countof: Diagnostic = .{
 
 pub const pre_c2y_named_break: Diagnostic = .{
     .fmt = "named '{s}' is incompatible with C standards before C2y",
-    .kind = .@"error",
+    .kind = .off,
     .opt = .@"pre-c2y-compat",
 };
 
@@ -2522,4 +2522,16 @@ pub const named_break_not_enclosing: Diagnostic = .{
 pub const named_continue_switch: Diagnostic = .{
     .fmt = "'continue' label refers to a switch statement",
     .kind = .@"error",
+};
+
+pub const c99_keyword: Diagnostic = .{
+    .fmt = "'{s}' is a keyword in C99",
+    .kind = .off,
+    .opt = .@"c99-compat",
+};
+
+pub const c23_keyword: Diagnostic = .{
+    .fmt = "'{s}' is a keyword in C23",
+    .kind = .off,
+    .opt = .@"c23-compat",
 };
