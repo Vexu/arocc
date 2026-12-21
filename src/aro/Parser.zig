@@ -1536,11 +1536,12 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
                     continue :param_loop;
                 }
 
+                const param_qt = try param_decl_spec.paramType(p, "K&R-style function parameter");
                 while (true) {
                     const param_attr_state = p.wip_attrs.state(true);
                     defer p.wip_attrs.restore(param_attr_state);
 
-                    var param_d = (try p.declarator(param_decl_spec.qt, .param)) orelse {
+                    var param_d = (try p.declarator(param_qt, .param)) orelse {
                         try p.err(first_tok, .missing_declaration, .{});
                         _ = try p.expectToken(.semicolon);
                         continue :param_loop;
@@ -1973,6 +1974,18 @@ pub const DeclSpec = struct {
     auto_type: ?TokenIndex = null,
     c23_auto: ?TokenIndex = null,
     qt: QualType,
+
+    fn paramType(d: DeclSpec, p: *Parser, context: []const u8) Error!QualType {
+        if (d.auto_type) |tok_i| {
+            try p.err(tok_i, .auto_type_not_allowed, .{context});
+            return .invalid;
+        }
+        if (d.c23_auto) |tok_i| {
+            try p.err(tok_i, .c23_auto_not_allowed, .{context});
+            return .invalid;
+        }
+        return d.qt;
+    }
 
     fn validateParam(d: DeclSpec, p: *Parser) Error!void {
         switch (d.storage_class) {
@@ -4497,15 +4510,7 @@ fn paramDecls(p: *Parser) Error!?[]Type.Func.Param {
 
         var name_tok: TokenIndex = 0;
         var interned_name: StringId = .empty;
-        var param_qt = param_decl_spec.qt;
-        if (param_decl_spec.auto_type) |tok_i| {
-            try p.err(tok_i, .auto_type_not_allowed, .{"function prototype"});
-            param_qt = .invalid;
-        }
-        if (param_decl_spec.c23_auto) |tok_i| {
-            try p.err(tok_i, .c23_auto_not_allowed, .{"function prototype"});
-            param_qt = .invalid;
-        }
+        var param_qt = try param_decl_spec.paramType(p, "function prototype");
 
         if (try p.declarator(param_qt, .param)) |some| {
             if (some.old_style_func) |tok_i| try p.err(tok_i, .invalid_old_style_params, .{});

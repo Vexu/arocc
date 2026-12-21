@@ -66,6 +66,14 @@ __auto_type multidimensional[2][2];
 
 auto int invalid_c23_auto = 1;
 
+int f(x, y)
+__auto_type x, y;
+{
+    return x;
+}
+
+k(w)__auto_type y
+
 /** manifest:
 syntax
 args = -Wno-gnu-alignof-expression -I include
@@ -89,4 +97,11 @@ __auto_type.c:57:5: error: 'auto_array' declared as array of '__auto_type'
 __auto_type.c:59:29: error: cannot use '__auto_type' with initializer list
 __auto_type.c:65:1: error: 'multidimensional' declared as array of '__auto_type'
 __auto_type.c:67:30: error: 'auto' specified on global variable
+__auto_type.c:69:5: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23 [-Wdeprecated-non-prototype]
+__auto_type.c:70:1: error: '__auto_type' not allowed in K&R-style function parameter
+__auto_type.c:75:1: error: type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int [-Wimplicit-int]
+__auto_type.c:75:1: warning: a function definition without a prototype is deprecated in all versions of C and is not supported in C23 [-Wdeprecated-non-prototype]
+__auto_type.c:75:5: error: '__auto_type' not allowed in K&R-style function parameter
+__auto_type.c:75:17: error: parameter named 'y' is missing
+__auto_type.c:75:18: error: expected ';' before end of file
 */
