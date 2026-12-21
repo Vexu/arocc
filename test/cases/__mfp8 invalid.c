@@ -65,6 +65,7 @@ void folding(__mfp8 a) {
     -(__real__ a);
     static_assert(!__builtin_constant_p(((__mfp8 *)"a")[0]));
     -((__mfp8 *)"a")[0];
+    static_assert(!__builtin_constant_p(((__mfp8 **)"")[0]));
 }
 
 /** manifest:

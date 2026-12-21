@@ -31,6 +31,20 @@ const KeyAdapter = struct {
     }
 };
 
+pub const CharUnitSize = enum(u32) {
+    @"1" = 1,
+    @"2" = 2,
+    @"4" = 4,
+
+    pub fn Type(comptime self: CharUnitSize) type {
+        return switch (self) {
+            .@"1" => u8,
+            .@"2" => u16,
+            .@"4" => u32,
+        };
+    }
+};
+
 pub const Key = union(enum) {
     int_ty: u16,
     float_ty: u16,
@@ -64,7 +78,7 @@ pub const Key = union(enum) {
     },
     float: Float,
     complex: Complex,
-    bytes: []const u8,
+    bytes: Bytes,
     pointer: Pointer,
 
     pub const Float = union(enum) {
@@ -81,6 +95,14 @@ pub const Key = union(enum) {
         cf80: [2]f80,
         cf128: [2]f128,
     };
+    pub const Bytes = struct {
+        data: []const u8,
+        unit_size: CharUnitSize,
+
+        pub fn withoutNull(self: Bytes) []const u8 {
+            return self.data[0 .. self.data.len - @backingInt(self.unit_size)];
+        }
+    };
     pub const Pointer = struct {
         /// NodeIndex of decl or compound literal whose address we are offsetting from
         node: u32,
@@ -94,7 +116,8 @@ pub const Key = union(enum) {
         std.hash.autoHash(&hasher, tag);
         switch (key) {
             .bytes => |bytes| {
-                hasher.update(bytes);
+                std.hash.autoHash(&hasher, bytes.unit_size);
+                hasher.update(bytes.data);
             },
             .record_ty => |elems| for (elems) |elem| {
                 std.hash.autoHash(&hasher, elem);
@@ -140,7 +163,7 @@ pub const Key = union(enum) {
             },
             .bytes => |a_bytes| {
                 const b_bytes = b.bytes;
-                return std.mem.eql(u8, a_bytes, b_bytes);
+                return a_bytes.unit_size == b_bytes.unit_size and std.mem.eql(u8, a_bytes.data, b_bytes.data);
             },
             .int => |a_repr| {
                 var a_space: Tag.Int.BigIntSpace = undefined;
@@ -548,6 +571,7 @@ pub const Tag = enum(u8) {
     pub const Bytes = struct {
         strings_index: u32,
         len: u32,
+        unit_size: u32,
     };
 
     pub const Record = struct {
@@ -723,12 +747,13 @@ pub fn put(i: *Interner, gpa: Allocator, key: Key) !Ref {
         },
         .bytes => |bytes| {
             const strings_index: u32 = @intCast(i.strings.items.len);
-            try i.strings.appendSlice(gpa, bytes);
+            try i.strings.appendSlice(gpa, bytes.data);
             i.items.appendAssumeCapacity(.{
                 .tag = .bytes,
                 .data = try i.addExtra(gpa, Tag.Bytes{
                     .strings_index = strings_index,
-                    .len = @intCast(bytes.len),
+                    .len = @intCast(bytes.data.len),
+                    .unit_size = @backingInt(bytes.unit_size),
                 }),
             });
         },
@@ -875,7 +900,10 @@ pub fn get(i: *const Interner, ref: Ref) Key {
         },
         .bytes => {
             const bytes = i.extraData(Tag.Bytes, data);
-            return .{ .bytes = i.strings.items[bytes.strings_index..][0..bytes.len] };
+            return .{ .bytes = .{
+                .data = i.strings.items[bytes.strings_index..][0..bytes.len],
+                .unit_size = @fromBackingInt(bytes.unit_size),
+            } };
         },
         .record_ty => {
             const extra = i.extraDataTrail(Tag.Record, data);

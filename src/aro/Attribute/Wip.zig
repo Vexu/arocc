@@ -182,7 +182,7 @@ fn arg(wip: *Wip, comptime WantedBase: type) !?WantedBase {
             }
         },
         .bytes => |bytes| {
-            const str = bytes[0 .. bytes.len - 1];
+            const str = bytes.withoutNull();
             if (Wanted == []const u8) {
                 validate: {
                     const node = arg_res.node.get(tree);

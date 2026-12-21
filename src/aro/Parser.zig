@@ -1835,11 +1835,10 @@ fn staticAssertMessage(p: *Parser, cond: Node.Index, maybe_message: ?Result, all
     try w.writeByte('\'');
 
     if (maybe_message) |message| {
-        const bytes = p.comp.interner.get(message.val.ref()).bytes;
-        const size: Compilation.CharUnitSize = @fromBackingInt(@intCast(message.qt.childType(p.comp).sizeof(p.comp)));
-        if (bytes.len > @backingInt(size)) {
+        const str = p.comp.interner.get(message.val.ref()).bytes;
+        if (str.withoutNull().len != 0) {
             try w.writeAll(": ");
-            try Value.printString(bytes, message.qt, p.comp, w, .bare);
+            try Value.printString(str, w, .bare);
         }
     }
     const written = allocating.written();
@@ -5604,7 +5603,7 @@ fn gnuAsmStmt(p: *Parser, quals: Tree.GNUAssemblyQualifiers, asm_tok: TokenIndex
 
 fn checkAsmStr(p: *Parser, asm_str: Value, tok: TokenIndex) !void {
     if (!p.comp.langopts.gnu_asm) {
-        const str = p.comp.interner.get(asm_str.ref()).bytes;
+        const str = asm_str.toBytes(p.comp);
         if (str.len > 1) {
             // Empty string (just a NUL byte) is ok because it does not emit any assembly
             try p.err(tok, .gnu_asm_disabled, .{});
@@ -10065,11 +10064,7 @@ fn suffixExpr(p: *Parser, lhs: Result) Error!?Result {
                 try p.err(l_bracket, .invalid_subscript, .{});
             }
 
-            // Value.elem only knows how to read integer bytes from strings.
-            const item: Value = if (!ptr.qt.isInvalid() and ptr.qt.isRealInt(p.comp))
-                try ptr.val.elem(index.val, p.comp)
-            else
-                .{};
+            const item = try ptr.val.elem(index.val, ptr.qt, p.comp);
 
             try ptr.saveValue(p);
             try index.saveValue(p);
@@ -11158,7 +11153,7 @@ fn makePredefinedIdentifier(p: *Parser, slice: []const u8) !Result {
         .len = .{ .fixed = slice.len },
     } });
 
-    const val = try Value.intern(p.comp, .{ .bytes = slice });
+    const val = try Value.string(slice, .@"1", p.comp);
 
     const str_lit = try p.addNode(.{ .string_literal_expr = .{ .qt = array_qt, .literal_tok = p.tok_i, .kind = .ascii } });
     try p.tree.value_map.put(gpa, str_lit, val);
@@ -11289,7 +11284,7 @@ fn stringLiteral(p: *Parser) Error!Result {
     );
     try p.comp.interner.strings.resize(gpa, interned_align);
 
-    const val = try Value.intern(p.comp, .{ .bytes = slice });
+    const val = try Value.string(slice, char_width, p.comp);
 
     const array_qt = try p.comp.type_store.put(gpa, .{ .array = .{
         .elem = string_kind.elementType(p.comp),
