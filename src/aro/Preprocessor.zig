@@ -2746,7 +2746,9 @@ fn expandMacro(pp: *Preprocessor, tokenizer: *Tokenizer, raw: RawToken) MacroErr
 
 fn expandedSliceExtra(pp: *const Preprocessor, tok: anytype, macro_ws_handling: enum { single_macro_ws, preserve_macro_ws }) []const u8 {
     if (tok.id.lexeme()) |some| {
-        if (!tok.id.allowsDigraphs(pp.comp.langopts) and !(tok.id == .macro_ws and macro_ws_handling == .preserve_macro_ws)) return some;
+        if (tok.id == .macro_ws) {
+            if (macro_ws_handling == .single_macro_ws or tok.loc.id.index == .generated) return some; // no source buf
+        } else if (!tok.id.allowsDigraphs(pp.comp.langopts)) return some;
     }
     var tmp_tokenizer: Tokenizer = .{
         .buf = pp.comp.getSource(tok.loc.id).buf,

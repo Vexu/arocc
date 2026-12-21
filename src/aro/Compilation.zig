@@ -2866,19 +2866,7 @@ pub fn isTargetVariantEnvironment(comp: *const Compilation, query: []const u8) b
     return false;
 }
 
-pub const CharUnitSize = enum(u32) {
-    @"1" = 1,
-    @"2" = 2,
-    @"4" = 4,
-
-    pub fn Type(comptime self: CharUnitSize) type {
-        return switch (self) {
-            .@"1" => u8,
-            .@"2" => u16,
-            .@"4" => u32,
-        };
-    }
-};
+pub const CharUnitSize = Interner.CharUnitSize;
 
 pub const Diagnostic = struct {
     fmt: []const u8,

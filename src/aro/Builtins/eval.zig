@@ -71,7 +71,7 @@ pub fn eval(expanded: Builtins.Expanded, p: *Parser, args: []const Tree.Node.Ind
             .__builtin_nan => blk: {
                 assert(args.len == 1);
                 const val = p.getDecayedStringLiteral(args[0]) orelse break :blk;
-                const bytes = p.comp.interner.get(val.ref()).bytes;
+                const bytes = val.toBytes(p.comp);
 
                 const f: Interner.Key.Float = switch (Type.Float.double.bits(p.comp)) {
                     32 => .{ .f32 = makeNan(f32, bytes) },

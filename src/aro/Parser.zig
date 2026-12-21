@@ -1536,11 +1536,12 @@ fn decl(p: *Parser, kind: enum { simple, full }) Error!bool {
                     continue :param_loop;
                 }
 
+                const param_qt = try param_decl_spec.paramType(p, "K&R-style function parameter");
                 while (true) {
                     const param_attr_state = p.wip_attrs.state(true);
                     defer p.wip_attrs.restore(param_attr_state);
 
-                    var param_d = (try p.declarator(param_decl_spec.qt, .param)) orelse {
+                    var param_d = (try p.declarator(param_qt, .param)) orelse {
                         try p.err(first_tok, .missing_declaration, .{});
                         _ = try p.expectToken(.semicolon);
                         continue :param_loop;
@@ -1834,11 +1835,10 @@ fn staticAssertMessage(p: *Parser, cond: Node.Index, maybe_message: ?Result, all
     try w.writeByte('\'');
 
     if (maybe_message) |message| {
-        const bytes = p.comp.interner.get(message.val.ref()).bytes;
-        const size: Compilation.CharUnitSize = @fromBackingInt(@intCast(message.qt.childType(p.comp).sizeof(p.comp)));
-        if (bytes.len > @backingInt(size)) {
+        const str = p.comp.interner.get(message.val.ref()).bytes;
+        if (str.withoutNull().len != 0) {
             try w.writeAll(": ");
-            try Value.printString(bytes, message.qt, p.comp, w, .bare);
+            try Value.printString(str, w, .bare);
         }
     }
     const written = allocating.written();
@@ -1973,6 +1973,18 @@ pub const DeclSpec = struct {
     auto_type: ?TokenIndex = null,
     c23_auto: ?TokenIndex = null,
     qt: QualType,
+
+    fn paramType(d: DeclSpec, p: *Parser, context: []const u8) Error!QualType {
+        if (d.auto_type) |tok_i| {
+            try p.err(tok_i, .auto_type_not_allowed, .{context});
+            return .invalid;
+        }
+        if (d.c23_auto) |tok_i| {
+            try p.err(tok_i, .c23_auto_not_allowed, .{context});
+            return .invalid;
+        }
+        return d.qt;
+    }
 
     fn validateParam(d: DeclSpec, p: *Parser) Error!void {
         switch (d.storage_class) {
@@ -4081,6 +4093,10 @@ const Declarator = struct {
             .func => |func_ty| {
                 const ret_qt = func_ty.return_type;
                 const child_res = try validateExtra(p, ret_qt, source_tok);
+                if (child_res == .nested_invalid) {
+                    // Discard malformed return type.
+                    p.comp.type_store.setFuncReturnType(cur, .invalid);
+                }
                 if (child_res != .normal) return child_res;
 
                 if (ret_qt.is(p.comp, .array)) try p.err(source_tok, .func_cannot_return_array, .{});
@@ -4493,15 +4509,7 @@ fn paramDecls(p: *Parser) Error!?[]Type.Func.Param {
 
         var name_tok: TokenIndex = 0;
         var interned_name: StringId = .empty;
-        var param_qt = param_decl_spec.qt;
-        if (param_decl_spec.auto_type) |tok_i| {
-            try p.err(tok_i, .auto_type_not_allowed, .{"function prototype"});
-            param_qt = .invalid;
-        }
-        if (param_decl_spec.c23_auto) |tok_i| {
-            try p.err(tok_i, .c23_auto_not_allowed, .{"function prototype"});
-            param_qt = .invalid;
-        }
+        var param_qt = try param_decl_spec.paramType(p, "function prototype");
 
         if (try p.declarator(param_qt, .param)) |some| {
             if (some.old_style_func) |tok_i| try p.err(tok_i, .invalid_old_style_params, .{});
@@ -4646,6 +4654,12 @@ const IndexList = std.ArrayList(u64);
 
 /// initializerItems : designation? initializer (',' designation? initializer)* ','?
 fn initializerItem(p: *Parser, il: *InitList, init_qt: QualType, l_brace: TokenIndex) Error!void {
+    if (init_qt.nonAtomic(p.comp).is(p.comp, .storage_float)) {
+        try p.err(l_brace, .storage_float_init, .{init_qt});
+        p.skipTo(.r_brace);
+        return error.ParsingFailed;
+    }
+
     const gpa = p.comp.gpa;
     const is_scalar = !init_qt.isInvalid() and init_qt.scalarKind(p.comp) != .none;
 
@@ -5589,7 +5603,7 @@ fn gnuAsmStmt(p: *Parser, quals: Tree.GNUAssemblyQualifiers, asm_tok: TokenIndex
 
 fn checkAsmStr(p: *Parser, asm_str: Value, tok: TokenIndex) !void {
     if (!p.comp.langopts.gnu_asm) {
-        const str = p.comp.interner.get(asm_str.ref()).bytes;
+        const str = asm_str.toBytes(p.comp);
         if (str.len > 1) {
             // Empty string (just a NUL byte) is ok because it does not emit any assembly
             try p.err(tok, .gnu_asm_disabled, .{});
@@ -7222,16 +7236,16 @@ pub const Result = struct {
         add,
         sub,
     }) !void {
+        const original_qts: [2]QualType = .{ a.qt, b.qt };
+        try a.valueConversion(p);
+        try b.valueConversion(p);
+
+        // Function-to-pointer conversion can invalidate either operand.
         if (b.qt.isInvalid()) {
             try a.saveValue(p);
             a.qt = .invalid;
         }
-        if (a.qt.isInvalid()) {
-            return;
-        }
-        const original_qts: [2]QualType = .{ a.qt, b.qt };
-        try a.valueConversion(p);
-        try b.valueConversion(p);
+        if (a.qt.isInvalid()) return;
 
         const opt_a_vec = a.qt.get(p.comp, .vector);
         const opt_b_vec = b.qt.get(p.comp, .vector);
@@ -7439,9 +7453,8 @@ pub const Result = struct {
     fn lvalConversion(res: *Result, p: *Parser) Error!void {
         if (res.qt.isInvalid()) return;
         if (res.qt.is(p.comp, .func)) {
-            res.val = try p.pointerValue(res.node, .zero);
-
             res.qt = try res.qt.decay(p.comp);
+            res.val = if (res.qt.isInvalid()) .{} else try p.pointerValue(res.node, .zero);
             try res.implicitCast(p, .function_to_pointer);
         } else if (res.qt.is(p.comp, .array)) {
             res.val = try p.pointerValue(res.node, .zero);
@@ -7900,19 +7913,12 @@ pub const Result = struct {
             // everything can cast to void
             cast_kind = .to_void;
             res.val = .{};
-        } else if (res.qt.is(p.comp, .void)) {
+        } else if (dest_qt.is(p.comp, .storage_float)) {
+            try p.err(l_paren, .invalid_cast_type, .{dest_qt});
+            return error.ParsingFailed;
+        } else if (res.qt.is(p.comp, .void) or res.qt.is(p.comp, .storage_float)) {
             try p.err(operand_tok, .invalid_cast_operand_type, .{res.qt});
             return error.ParsingFailed;
-        } else if (dest_qt.is(p.comp, .storage_float) or res.qt.is(p.comp, .storage_float)) {
-            if (dest_qt.is(p.comp, .storage_float) and dest_qt.eql(res.qt, p.comp)) {
-                cast_kind = .no_op;
-            } else if (dest_qt.is(p.comp, .storage_float)) {
-                try p.err(l_paren, .invalid_cast_type, .{dest_qt});
-                return error.ParsingFailed;
-            } else {
-                try p.err(operand_tok, .invalid_cast_operand_type, .{res.qt});
-                return error.ParsingFailed;
-            }
         } else if (dest_vec and src_vec) {
             if (dest_qt.eql(res.qt, p.comp)) {
                 cast_kind = .no_op;
@@ -8271,9 +8277,9 @@ pub const Result = struct {
                 return;
             }
         } else if (dest_unqual.is(p.comp, .storage_float)) {
-            // Storage floats are copy-only; conversions from other scalar types
-            // are diagnosed by the common switch statement below this
-            // large if/else block
+            // Storage floats are copy-only. Don't propagate an incompatible
+            // initializer's value to a const or constexpr declaration.
+            res.val = .{};
         } else if (dest_sk.isPointer() and dest_sk != .block_pointer) {
             if (src_sk == .nullptr_t or res.val.isZero(p.comp)) {
                 try res.nullToPointer(p, dest_unqual);
@@ -9517,8 +9523,8 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
         .asterisk => {
             p.tok_i += 1;
             var operand = try p.expectResult(try p.unExpr(eval));
-            if (try operand.checkInvalidUn(p, .deref_expr, tok)) return operand;
             try operand.valueConversion(p);
+            if (try operand.checkInvalidUn(p, .deref_expr, tok)) return operand;
 
             switch (operand.qt.base(p.comp).type) {
                 .pointer => {
@@ -9556,9 +9562,9 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .negate_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             const scalar_qt = if (operand.qt.get(p.comp, .vector)) |vec| vec.elem else operand.qt;
             if (!scalar_qt.isInt(p.comp) and !scalar_qt.isFloat(p.comp))
                 try p.err(tok, .invalid_argument_un, .{operand.qt});
@@ -9642,9 +9648,9 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .bit_not_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             try operand.usualUnaryConversion(p, tok);
 
             const scalar_qt = if (operand.qt.get(p.comp, .vector)) |vec| vec.elem else operand.qt;
@@ -9669,9 +9675,9 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .bool_not_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             if (operand.qt.scalarKind(p.comp) == .none)
                 try p.err(tok, .invalid_argument_un, .{operand.qt});
 
@@ -9825,14 +9831,14 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .imag_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             const scalar_kind = operand.qt.scalarKind(p.comp);
             if (!scalar_kind.isArithmetic()) {
                 try p.err(imag_tok, .invalid_imag, .{operand.qt});
-            }
-            if (!scalar_kind.isReal()) {
+                operand.val = .{};
+            } else if (!scalar_kind.isReal()) {
                 operand.val = try operand.val.imaginaryPart(p.comp);
             } else switch (p.comp.langopts.emulate) {
                 .msvc => {}, // Doesn't support `_Complex` or `__imag` in the first place
@@ -9855,15 +9861,17 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .real_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             if (!operand.qt.isInt(p.comp) and !operand.qt.isFloat(p.comp)) {
                 try p.err(real_tok, .invalid_real, .{operand.qt});
+                operand.val = .{};
+            } else {
+                // convert _Complex T to T
+                operand.qt = operand.qt.toReal(p.comp);
+                operand.val = try operand.val.realPart(p.comp);
             }
-            // convert _Complex T to T
-            operand.qt = operand.qt.toReal(p.comp);
-            operand.val = try operand.val.realPart(p.comp);
             try operand.un(p, .real_expr, tok);
             return operand;
         },
@@ -10056,7 +10064,7 @@ fn suffixExpr(p: *Parser, lhs: Result) Error!?Result {
                 try p.err(l_bracket, .invalid_subscript, .{});
             }
 
-            const item = try ptr.val.elem(index.val, p.comp);
+            const item = try ptr.val.elem(index.val, ptr.qt, p.comp);
 
             try ptr.saveValue(p);
             try index.saveValue(p);
@@ -11145,7 +11153,7 @@ fn makePredefinedIdentifier(p: *Parser, slice: []const u8) !Result {
         .len = .{ .fixed = slice.len },
     } });
 
-    const val = try Value.intern(p.comp, .{ .bytes = slice });
+    const val = try Value.string(slice, .@"1", p.comp);
 
     const str_lit = try p.addNode(.{ .string_literal_expr = .{ .qt = array_qt, .literal_tok = p.tok_i, .kind = .ascii } });
     try p.tree.value_map.put(gpa, str_lit, val);
@@ -11276,7 +11284,7 @@ fn stringLiteral(p: *Parser) Error!Result {
     );
     try p.comp.interner.strings.resize(gpa, interned_align);
 
-    const val = try Value.intern(p.comp, .{ .bytes = slice });
+    const val = try Value.string(slice, char_width, p.comp);
 
     const array_qt = try p.comp.type_store.put(gpa, .{ .array = .{
         .elem = string_kind.elementType(p.comp),

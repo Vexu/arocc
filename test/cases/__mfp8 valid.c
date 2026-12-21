@@ -74,14 +74,11 @@ void valid_mfp8_use(__mfp8 param) {
     take_mfp8(alias_local);
     local = return_mfp8(alias_local);
     local = 1 ? init_local : alias_local;
-    local = (__mfp8){init_local};
-    alias_local = (mfloat8_t){local};
-    local = (__mfp8)init_local;
-    alias_local = (mfloat8_t)local;
+    (void)local;
 
     _Static_assert(IS_MFP8(((void)local, alias_local)), "__mfp8 comma operator");
     _Static_assert(IS_MFP8((local = init_local)), "__mfp8 assignment");
-    _Static_assert(IS_MFP8((__mfp8)init_local), "__mfp8 explicit cast");
+    _Static_assert(IS_MFP8(1 ? init_local : alias_local), "__mfp8 conditional");
     _Static_assert(IS_MFP8(typeof_expr_local), "__mfp8 typeof_expr");
     _Static_assert(IS_MFP8(typeof_type_local), "__mfp8 typeof_type");
     _Static_assert(IS_MFP8(auto_local), "__mfp8 __auto_type");

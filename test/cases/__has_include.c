@@ -72,6 +72,11 @@ _Static_assert(THREE_SPACES_H == 1, "");
 
 int a = __has_include("a");
 
+#define HEADER(name) <ms-ext/include name.h>
+#if !__has_include(HEADER(other))
+#error "Missing space in macro-expanded header name"
+#endif
+
 /** manifest:
 expand_error
 args = -I include
