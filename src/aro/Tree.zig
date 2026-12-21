@@ -353,6 +353,7 @@ pub const Node = union(enum) {
     countof_expr: TypeInfo,
 
     generic_expr: Generic,
+    generic_type: Generic.TypeName,
     generic_association_expr: Generic.Association,
     generic_default_expr: Generic.Default,
 
@@ -785,10 +786,15 @@ pub const Node = union(enum) {
         generic_tok: TokenIndex,
         qt: QualType,
 
-        // `Generic` child nodes are either an `Association` a `Default`
+        /// An expression or a generic_type node.
         controlling: Node.Index,
         chosen: Node.Index,
         rest: []const Node.Index,
+
+        pub const TypeName = struct {
+            type_tok: TokenIndex,
+            qt: QualType,
+        };
 
         pub const Association = struct {
             colon_tok: TokenIndex,
@@ -1847,6 +1853,12 @@ pub const Node = union(enum) {
                         .rest = @ptrCast(tree.extra.items[node_data[1] + 2 ..][0 .. node_data[2] - 2]),
                     },
                 },
+                .generic_type => .{
+                    .generic_type = .{
+                        .type_tok = node_tok,
+                        .qt = @bitCast(node_data[0]),
+                    },
+                },
                 .generic_association_expr => .{
                     .generic_association_expr = .{
                         .colon_tok = node_tok,
@@ -2274,6 +2286,7 @@ pub const Node = union(enum) {
             countof_expr,
             generic_expr,
             generic_expr_zero,
+            generic_type,
             generic_association_expr,
             generic_default_expr,
             binary_cond_expr,
@@ -3108,6 +3121,11 @@ pub fn setNode(tree: *Tree, node: Node, index: usize) Allocator.Error!void {
             }
             repr.tok = generic.generic_tok;
         },
+        .generic_type => |ty| {
+            repr.tag = .generic_type;
+            repr.data[0] = @bitCast(ty.qt);
+            repr.tok = ty.type_tok;
+        },
         .generic_association_expr => |association| {
             repr.tag = .generic_association_expr;
             repr.data[0] = @bitCast(association.association_qt);
@@ -3546,6 +3564,7 @@ pub fn write(tree: *const Tree, node: Node.Index, w: *std.Io.Writer) std.Io.Writ
             try tree.write(generic.chosen, w);
             try w.writeByte(')');
         },
+        .generic_type => |ty| try ty.qt.printDesugared(tree.comp, w),
         .generic_association_expr => |generic| {
             try generic.association_qt.printDesugared(tree.comp, w);
             try w.writeAll(": ");
@@ -4334,6 +4353,7 @@ fn dumpNode(
         .char_literal,
         .float_literal,
         .string_literal_expr,
+        .generic_type,
         => {},
         .member_access_expr, .member_access_ptr_expr => |access| {
             try w.splatByteAll(' ', level + 1);

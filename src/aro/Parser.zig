@@ -11589,7 +11589,7 @@ fn ppNum(p: *Parser) Error!Result {
     return res;
 }
 
-/// genericSelection : keyword_generic '(' assignExpr ',' genericAssoc (',' genericAssoc)* ')'
+/// genericSelection : keyword_generic '(' (assignExpr | typeName) ',' genericAssoc (',' genericAssoc)* ')'
 /// genericAssoc
 ///  : typeName ':' assignExpr
 ///  | keyword_default ':' assignExpr
@@ -11601,12 +11601,23 @@ fn genericSelection(p: *Parser) Error!?Result {
     const l_paren = try p.expectToken(.l_paren);
     const controlling_tok = p.tok_i;
 
-    const controlling = try p.expectResult(try p.binaryExpr(.conditional, false));
-    var controlling_qt = controlling.qt;
-    if (controlling_qt.is(p.comp, .array)) {
-        controlling_qt = try controlling_qt.decay(p.comp);
-    } else if (p.tree.isLval(controlling.node)) {
-        controlling_qt = controlling_qt.nonAtomic(p.comp).unqualified();
+    const type_operand = try p.typeName();
+    const compatible = if (type_operand == null) &QualType.eql else &QualType.eqlGeneric;
+    var controlling: Result = undefined;
+    if (type_operand) |qt| {
+        const c2y = p.comp.langopts.standard.atLeast(.c2y);
+        try p.err(controlling_tok, if (c2y) .pre_c2y_generic_type else .c2y_generic_type, .{});
+        controlling = .{
+            .qt = qt,
+            .node = try p.addNode(.{ .generic_type = .{ .type_tok = controlling_tok, .qt = qt } }),
+        };
+    } else {
+        controlling = try p.expectResult(try p.binaryExpr(.conditional, false));
+        if (controlling.qt.is(p.comp, .array)) {
+            controlling.qt = try controlling.qt.decay(p.comp);
+        } else if (p.tree.isLval(controlling.node)) {
+            controlling.qt = controlling.qt.nonAtomic(p.comp).unqualified();
+        }
     }
     _ = try p.expectToken(.comma);
 
@@ -11625,13 +11636,13 @@ fn genericSelection(p: *Parser) Error!?Result {
     while (true) {
         const start = p.tok_i;
         if (try p.typeName()) |qt| blk: {
-            switch (qt.base(p.comp).type) {
+            if (type_operand == null) switch (qt.base(p.comp).type) {
                 .array => try p.err(start, .generic_array_type, .{}),
                 .func => try p.err(start, .generic_func_type, .{}),
                 else => if (qt.isQualified()) {
                     try p.err(start, .generic_qual_type, .{});
                 },
-            }
+            };
 
             const colon = try p.expectToken(.colon);
             var res = try p.expect(assignExpr);
@@ -11645,21 +11656,27 @@ fn genericSelection(p: *Parser) Error!?Result {
             try p.list_buf.append(gpa, res.node);
             try p.param_buf.append(gpa, .{ .name = undefined, .qt = qt, .name_tok = start, .node = .null });
 
-            if (qt.eql(controlling_qt, p.comp)) {
+            // An incomplete array can match two different fixed sizes without a duplicate.
+            var multiple_matches = false;
+            if (compatible(qt, controlling.qt, p.comp)) {
                 if (chosen_tok == null) {
                     chosen = res;
                     chosen_tok = start;
-                    break :blk;
+                    if (type_operand == null) break :blk;
+                } else {
+                    multiple_matches = type_operand != null;
                 }
             }
 
             const previous_items = p.param_buf.items[0 .. p.param_buf.items.len - 1][param_buf_top..];
             for (previous_items) |prev_item| {
-                if (prev_item.qt.eql(qt, p.comp)) {
+                if (compatible(prev_item.qt, qt, p.comp)) {
+                    multiple_matches = false;
                     try p.err(start, .generic_duplicate, .{qt});
                     try p.err(prev_item.name_tok, .generic_duplicate_here, .{qt});
                 }
             }
+            if (multiple_matches) try p.err(controlling_tok, .generic_multiple_matches, .{controlling.qt});
         } else if (p.eatToken(.keyword_default)) |tok| {
             _ = try p.expectToken(.colon);
             var res = try p.expect(assignExpr);
@@ -11691,7 +11708,8 @@ fn genericSelection(p: *Parser) Error!?Result {
         if (default_tok != null) {
             chosen = default;
         } else {
-            try p.err(controlling_tok, .generic_no_match, .{controlling_qt});
+            const kind: []const u8 = if (type_operand == null) "expression " else "";
+            try p.err(controlling_tok, .generic_no_match, .{ kind, controlling.qt });
             return error.ParsingFailed;
         }
     } else if (default_tok != null) {

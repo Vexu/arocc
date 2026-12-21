@@ -544,7 +544,7 @@ pub const QualType = bitpack struct(u32) {
         };
     }
 
-    pub fn arrayLen(qt: QualType, comp: *Compilation) ?u64 {
+    pub fn arrayLen(qt: QualType, comp: *const Compilation) ?u64 {
         const array_type = switch (qt.base(comp).type) {
             .array => |array| array,
             .pointer => |pointer| blk: {
@@ -1141,14 +1141,44 @@ pub const QualType = bitpack struct(u32) {
     }
 
     pub fn eqlQualified(a_qt: QualType, b_qt: QualType, comp: *const Compilation) bool {
+        return a_qt.eqlQualifiedImpl(b_qt, comp, false);
+    }
+
+    /// Generic type operands retain array bounds and element qualifiers, even behind pointers.
+    pub fn eqlGeneric(a_qt: QualType, b_qt: QualType, comp: *const Compilation) bool {
+        return a_qt.eqlQualifiedImpl(b_qt, comp, true);
+    }
+
+    fn arrayElement(qt: QualType, elem: QualType) QualType {
+        var child = elem;
+        child.@"const" = qt.@"const" or elem.@"const";
+        child.@"volatile" = qt.@"volatile" or elem.@"volatile";
+        child.restrict = qt.restrict or elem.restrict;
+        return child;
+    }
+
+    fn eqlQualifiedImpl(a_qt: QualType, b_qt: QualType, comp: *const Compilation, comptime generic: bool) bool {
+        if (generic) {
+            if (a_qt.get(comp, .array)) |a| {
+                const b = b_qt.get(comp, .array) orelse return false;
+                const a_len = a_qt.arrayLen(comp);
+                const b_len = b_qt.arrayLen(comp);
+                if (a_len != null and b_len != null and a_len != b_len) return false;
+                return a_qt.arrayElement(a.elem).eqlGeneric(b_qt.arrayElement(b.elem), comp);
+            }
+        }
         if (a_qt.@"const" != b_qt.@"const") return false;
         if (a_qt.@"volatile" != b_qt.@"volatile") return false;
         if (a_qt.restrict != b_qt.restrict) return false;
 
-        return a_qt.eql(b_qt, comp);
+        return a_qt.eqlImpl(b_qt, comp, generic);
     }
 
     pub fn eql(a_qt: QualType, b_qt: QualType, comp: *const Compilation) bool {
+        return a_qt.eqlImpl(b_qt, comp, false);
+    }
+
+    fn eqlImpl(a_qt: QualType, b_qt: QualType, comp: *const Compilation, comptime generic: bool) bool {
         if (a_qt.isInvalid() or b_qt.isInvalid()) return false;
         if (a_qt._index == b_qt._index) return true;
 
@@ -1187,13 +1217,13 @@ pub const QualType = bitpack struct(u32) {
             .atomic => |a_atomic| {
                 const b_atomic = b_type.atomic;
                 // Atomic child type cannot be qualified.
-                return a_atomic.eql(b_atomic, comp);
+                return a_atomic.eqlImpl(b_atomic, comp, generic);
             },
             .func => |a_func| {
                 const b_func = b_type.func;
 
                 // Function return type cannot be qualified.
-                if (!a_func.return_type.eql(b_func.return_type, comp)) return false;
+                if (!a_func.return_type.eqlImpl(b_func.return_type, comp, generic)) return false;
 
                 if (a_func.params.len == 0 and b_func.params.len == 0) {
                     return (a_func.kind == .variadic) == (b_func.kind == .variadic);
@@ -1228,13 +1258,13 @@ pub const QualType = bitpack struct(u32) {
 
                 for (a_func.params, b_func.params) |a_param, b_param| {
                     // Function parameters cannot be qualified.
-                    if (!a_param.qt.eql(b_param.qt, comp)) return false;
+                    if (!a_param.qt.eqlImpl(b_param.qt, comp, generic)) return false;
                 }
                 return true;
             },
             .pointer => |a_pointer| {
                 const b_pointer = b_type.pointer;
-                return a_pointer.child.eqlQualified(b_pointer.child, comp);
+                return a_pointer.child.eqlQualifiedImpl(b_pointer.child, comp, generic);
             },
             .array => |a_array| {
                 const b_array = b_type.array;
@@ -1258,7 +1288,7 @@ pub const QualType = bitpack struct(u32) {
                 return a_vector.eql(b_vector, comp, false);
             },
             .@"struct", .@"union", .@"enum" => return a_type_qt.qt._index == b_type_qt.qt._index,
-            .block => |a_block| return a_block.func.eql(b_type.block.func, comp),
+            .block => |a_block| return a_block.func.eqlImpl(b_type.block.func, comp, generic),
 
             .typeof => unreachable, // Never returned from base()
             .typedef => unreachable, // Never returned from base()
