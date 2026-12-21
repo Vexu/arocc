@@ -7237,16 +7237,16 @@ pub const Result = struct {
         add,
         sub,
     }) !void {
+        const original_qts: [2]QualType = .{ a.qt, b.qt };
+        try a.valueConversion(p);
+        try b.valueConversion(p);
+
+        // Function-to-pointer conversion can invalidate either operand.
         if (b.qt.isInvalid()) {
             try a.saveValue(p);
             a.qt = .invalid;
         }
-        if (a.qt.isInvalid()) {
-            return;
-        }
-        const original_qts: [2]QualType = .{ a.qt, b.qt };
-        try a.valueConversion(p);
-        try b.valueConversion(p);
+        if (a.qt.isInvalid()) return;
 
         const opt_a_vec = a.qt.get(p.comp, .vector);
         const opt_b_vec = b.qt.get(p.comp, .vector);
@@ -7454,9 +7454,8 @@ pub const Result = struct {
     fn lvalConversion(res: *Result, p: *Parser) Error!void {
         if (res.qt.isInvalid()) return;
         if (res.qt.is(p.comp, .func)) {
-            res.val = try p.pointerValue(res.node, .zero);
-
             res.qt = try res.qt.decay(p.comp);
+            res.val = if (res.qt.isInvalid()) .{} else try p.pointerValue(res.node, .zero);
             try res.implicitCast(p, .function_to_pointer);
         } else if (res.qt.is(p.comp, .array)) {
             res.val = try p.pointerValue(res.node, .zero);
@@ -9525,8 +9524,8 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
         .asterisk => {
             p.tok_i += 1;
             var operand = try p.expectResult(try p.unExpr(eval));
-            if (try operand.checkInvalidUn(p, .deref_expr, tok)) return operand;
             try operand.valueConversion(p);
+            if (try operand.checkInvalidUn(p, .deref_expr, tok)) return operand;
 
             switch (operand.qt.base(p.comp).type) {
                 .pointer => {
@@ -9564,9 +9563,9 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .negate_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             const scalar_qt = if (operand.qt.get(p.comp, .vector)) |vec| vec.elem else operand.qt;
             if (!scalar_qt.isInt(p.comp) and !scalar_qt.isFloat(p.comp))
                 try p.err(tok, .invalid_argument_un, .{operand.qt});
@@ -9650,9 +9649,9 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .bit_not_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             try operand.usualUnaryConversion(p, tok);
 
             const scalar_qt = if (operand.qt.get(p.comp, .vector)) |vec| vec.elem else operand.qt;
@@ -9677,9 +9676,9 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .bool_not_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             if (operand.qt.scalarKind(p.comp) == .none)
                 try p.err(tok, .invalid_argument_un, .{operand.qt});
 
@@ -9833,9 +9832,9 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .imag_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             const scalar_kind = operand.qt.scalarKind(p.comp);
             if (!scalar_kind.isArithmetic()) {
                 try p.err(imag_tok, .invalid_imag, .{operand.qt});
@@ -9863,9 +9862,9 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             p.tok_i += 1;
 
             var operand = try p.expectResult(try p.unExpr(eval));
+            try operand.lvalConversion(p);
             if (try operand.checkInvalidUn(p, .real_expr, tok)) return operand;
 
-            try operand.lvalConversion(p);
             if (!operand.qt.isInt(p.comp) and !operand.qt.isFloat(p.comp)) {
                 try p.err(real_tok, .invalid_real, .{operand.qt});
                 operand.val = .{};
