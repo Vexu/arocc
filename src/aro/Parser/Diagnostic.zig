@@ -596,6 +596,19 @@ pub const invalid_sizeof: Diagnostic = .{
     .kind = .@"error",
 };
 
+pub const c2y_generic_type: Diagnostic = .{
+    .fmt = "passing a type argument as the first operand to '_Generic' is a C2y extension",
+    .kind = .off,
+    .opt = .@"c2y-extensions",
+    .extension = true,
+};
+
+pub const pre_c2y_generic_type: Diagnostic = .{
+    .fmt = "passing a type argument as the first operand to '_Generic' is incompatible with C standards before C2y",
+    .kind = .off,
+    .opt = .@"pre-c2y-compat",
+};
+
 pub const generic_qual_type: Diagnostic = .{
     .fmt = "generic association with qualifiers cannot be matched with",
     .opt = .@"generic-qual-type",
@@ -629,8 +642,13 @@ pub const generic_duplicate_default: Diagnostic = .{
     .kind = .@"error",
 };
 
+pub const generic_multiple_matches: Diagnostic = .{
+    .fmt = "controlling type {qt} compatible with multiple generic association types",
+    .kind = .@"error",
+};
+
 pub const generic_no_match: Diagnostic = .{
-    .fmt = "controlling expression type {qt} not compatible with any generic association type",
+    .fmt = "controlling {s}type {qt} not compatible with any generic association type",
     .kind = .@"error",
 };
 
