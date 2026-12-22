@@ -1525,10 +1525,20 @@ fn pragmaOperator(pp: *Preprocessor, arg_tok: TokenWithExpansionLocs, buf: *Expa
 
     const start = pp.comp.generated_buf.items.len;
     try pp.comp.generated_buf.appendSlice(gpa, pp.char_buf.items);
-    defer pp.comp.generated_buf.items.len -= 1; // remove redundant null terminator
+    const null_index = pp.comp.generated_buf.items.len - 1;
+    defer {
+        // Expanding macros in the pragma (e.g. `__LINE__`) may have appended
+        // generated tokens after the null terminator. In that case overwrite it
+        // instead of truncating, which would corrupt the last generated token.
+        if (pp.comp.generated_buf.items.len == null_index + 1) {
+            pp.comp.generated_buf.items.len -= 1; // remove redundant null terminator
+        } else {
+            pp.comp.generated_buf.items[null_index] = '\n';
+        }
+    }
 
     var tmp_tokenizer: Tokenizer = .{
-        .buf = pp.comp.generated_buf.items[0 .. pp.comp.generated_buf.items.len - 1 :0],
+        .buf = pp.comp.generated_buf.items[0..null_index :0],
         .langopts = pp.comp.langopts,
         .index = @intCast(start),
         .source = .generated,
