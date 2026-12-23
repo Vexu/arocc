@@ -72,7 +72,7 @@ const Repr = struct {
     };
 };
 
-const Index = enum(u29) {
+pub const Index = enum(u29) {
     /// A NaN-like poison value
     /// Can only be nested in function types.
     invalid = std.math.maxInt(u29) - 0,
