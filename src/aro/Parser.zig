@@ -1330,7 +1330,7 @@ fn rootItem(p: *Parser) !void {
 
 fn addImplicitTypedef(p: *Parser, name: []const u8, qt: QualType) !void {
     const gpa = p.comp.gpa;
-    const start = p.comp.generated_buf.items.len;
+    const start = p.comp.generated_buf.len();
     try p.comp.generated_buf.ensureUnusedCapacity(gpa, name.len + 1);
     p.comp.generated_buf.appendSliceAssumeCapacity(name);
     p.comp.generated_buf.appendAssumeCapacity('\n');

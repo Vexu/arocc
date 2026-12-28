@@ -134,6 +134,67 @@ pub const Include = struct {
     };
 };
 
+const GeneratedBuf = struct {
+    _buf: std.ArrayList(u8) = .empty,
+
+    pub fn itemsWithNullTerminator(self: *const GeneratedBuf) [:0]const u8 {
+        const buflen = self._buf.items.len;
+        if (buflen == 0) return "";
+        return self._buf.allocatedSlice()[0..buflen :0];
+    }
+
+    fn deinit(self: *GeneratedBuf, allocator: Allocator) void {
+        self._buf.deinit(allocator);
+    }
+
+    pub fn clearRetainingCapacity(self: *GeneratedBuf) void {
+        self._buf.clearRetainingCapacity();
+    }
+
+    pub fn len(self: *const GeneratedBuf) usize {
+        return self._buf.items.len;
+    }
+
+    pub fn ensureUnusedCapacity(self: *GeneratedBuf, allocator: Allocator, wants: usize) Allocator.Error!void {
+        const total, const overflow = @addWithOverflow(wants, 1);
+        if (overflow != 0) return error.OutOfMemory;
+        try self._buf.ensureUnusedCapacity(allocator, total);
+        self._buf.unusedCapacitySlice()[0] = 0;
+    }
+
+    pub fn appendSliceAssumeCapacity(self: *GeneratedBuf, slice: []const u8) void {
+        self._buf.appendSliceAssumeCapacity(slice);
+        self._buf.unusedCapacitySlice()[0] = 0;
+    }
+
+    pub fn appendAssumeCapacity(self: *GeneratedBuf, item: u8) void {
+        self._buf.appendAssumeCapacity(item);
+        self._buf.unusedCapacitySlice()[0] = 0;
+    }
+
+    pub fn print(self: *GeneratedBuf, allocator: Allocator, comptime fmt: []const u8, args: anytype) !void {
+        const start = self.len();
+        errdefer {
+            self._buf.items.len = start;
+            if (start != 0) self._buf.unusedCapacitySlice()[0] = 0;
+        }
+        try self._buf.print(allocator, fmt ++ "\x00", args);
+        self._buf.items.len -= 1;
+    }
+
+    pub fn appendSlice(self: *GeneratedBuf, allocator: Allocator, slice: []const u8) Allocator.Error!void {
+        try self.ensureUnusedCapacity(allocator, slice.len);
+        self.appendSliceAssumeCapacity(slice);
+    }
+
+    pub fn ensureTotalCapacity(self: *GeneratedBuf, allocator: Allocator, wants: usize) Allocator.Error!void {
+        const total, const overflow = @addWithOverflow(wants, 1);
+        if (overflow != 0) return error.OutOfMemory;
+        try self._buf.ensureTotalCapacity(allocator, total);
+        self._buf.unusedCapacitySlice()[0] = 0;
+    }
+};
+
 const Compilation = @This();
 
 gpa: Allocator,
@@ -157,7 +218,7 @@ cmodel: std.builtin.CodeModel = .default,
 
 code_gen_options: CodeGenOptions = .default,
 langopts: LangOpts = .{},
-generated_buf: std.ArrayList(u8) = .empty,
+generated_buf: GeneratedBuf = .{},
 builtins: Builtins = .{},
 string_interner: StringInterner = .{},
 interner: Interner = .{},
@@ -2047,7 +2108,7 @@ pub fn getSource(comp: *const Compilation, id: Source.Id) Source {
     }
     if (id.index == .generated) return .{
         .path = "<scratch space>",
-        .buf = @ptrCast(comp.generated_buf.items),
+        .buf = comp.generated_buf.itemsWithNullTerminator(),
         .id = .generated,
         .splice_locs = &.{},
         .kind = .user,

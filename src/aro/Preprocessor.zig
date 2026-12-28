@@ -1337,7 +1337,7 @@ fn expandObjMacro(pp: *Preprocessor, simple_macro: *const Macro) Error!ExpandBuf
             .whitespace => if (pp.preserve_whitespace) buf.appendAssumeCapacity(tok),
             .macro_builtin_obj => switch (simple_macro.builtin_kind.?.obj) {
                 .file => {
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     const source = pp.comp.getSource(pp.expansion_source_loc.id);
                     for (pp.path_replacements) |replacement| {
                         if (mem.cutPrefix(u8, source.path, replacement[0])) |rest| {
@@ -1352,7 +1352,7 @@ fn expandObjMacro(pp: *Preprocessor, simple_macro: *const Macro) Error!ExpandBuf
                 },
                 .base_file => {
                     try pp.err(pp.expansion_source_loc, .base_file_is_clang_extension, .{});
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     const base_file = pp.comp.getSource(pp.base_file);
                     for (pp.path_replacements) |replacement| {
                         if (mem.cutPrefix(u8, base_file.path, replacement[0])) |rest| {
@@ -1366,7 +1366,7 @@ fn expandObjMacro(pp: *Preprocessor, simple_macro: *const Macro) Error!ExpandBuf
                 },
                 .file_basename => {
                     try pp.err(pp.expansion_source_loc, .file_name_is_clang_extension, .{});
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     const source = pp.comp.getSource(pp.expansion_source_loc.id);
                     const basename = path.basename(source.path);
                     try pp.comp.generated_buf.print(gpa, "\"{f}\"", .{fmtEscapes(basename)});
@@ -1374,7 +1374,7 @@ fn expandObjMacro(pp: *Preprocessor, simple_macro: *const Macro) Error!ExpandBuf
                     buf.appendAssumeCapacity(try pp.makeGeneratedToken(start, .string_literal, tok));
                 },
                 .line => {
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     try pp.comp.generated_buf.print(gpa, "{d}\n", .{pp.expansion_source_loc.line});
 
                     buf.appendAssumeCapacity(try pp.makeGeneratedToken(start, .pp_num, tok));
@@ -1387,14 +1387,14 @@ fn expandObjMacro(pp: *Preprocessor, simple_macro: *const Macro) Error!ExpandBuf
                     if (val > std.math.maxInt(i32)) try pp.err(tok, .counter_overflow, .{});
                     pp.counter +%= 1;
 
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     try pp.comp.generated_buf.print(gpa, "{d}\n", .{val});
 
                     buf.appendAssumeCapacity(try pp.makeGeneratedToken(start, .pp_num, tok));
                 },
                 .date, .time => |builtin_kind| {
                     try pp.err(pp.expansion_source_loc, .date_time, .{});
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     const timestamp = switch (pp.source_epoch) {
                         .system, .provided => |ts| ts,
                     };
@@ -1403,7 +1403,7 @@ fn expandObjMacro(pp: *Preprocessor, simple_macro: *const Macro) Error!ExpandBuf
                 },
                 .timestamp => |builtin_kind| {
                     try pp.err(pp.expansion_source_loc, .date_time, .{});
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     const timestamp = switch (pp.source_epoch) {
                         .provided => |ts| ts,
                         .system => try pp.mTime(pp.expansion_source_loc.id),
@@ -1414,7 +1414,7 @@ fn expandObjMacro(pp: *Preprocessor, simple_macro: *const Macro) Error!ExpandBuf
                 },
                 .include_level => {
                     try pp.err(pp.expansion_source_loc, .include_level_is_clang_extension, .{});
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     try pp.comp.generated_buf.print(gpa, "{d}\n", .{pp.include_depth});
 
                     buf.appendAssumeCapacity(try pp.makeGeneratedToken(start, .pp_num, tok));
@@ -1517,18 +1517,17 @@ fn pragmaOperator(pp: *Preprocessor, arg_tok: TokenWithExpansionLocs, buf: *Expa
     const gpa = pp.comp.gpa;
 
     pp.char_buf.clearRetainingCapacity();
-    const total_len = directive.len + content.len + 2; // destringify can never grow the string, +2 for newline and null terminator
+    const total_len = directive.len + content.len + 1; // destringify can never grow the string, +1 for newline
     try pp.char_buf.ensureUnusedCapacity(gpa, total_len);
     pp.char_buf.appendSliceAssumeCapacity(directive);
     pp.destringify(content);
-    pp.char_buf.appendSliceAssumeCapacity("\n\x00");
+    pp.char_buf.appendAssumeCapacity('\n');
 
-    const start = pp.comp.generated_buf.items.len;
+    const start = pp.comp.generated_buf.len();
     try pp.comp.generated_buf.appendSlice(gpa, pp.char_buf.items);
-    defer pp.comp.generated_buf.items.len -= 1; // remove redundant null terminator
 
     var tmp_tokenizer: Tokenizer = .{
-        .buf = pp.comp.generated_buf.items[0 .. pp.comp.generated_buf.items.len - 1 :0],
+        .buf = pp.comp.generated_buf.itemsWithNullTerminator(),
         .langopts = pp.comp.langopts,
         .index = @intCast(start),
         .source = .generated,
@@ -1957,7 +1956,7 @@ fn expandFuncMacro(
                 pp.char_buf.clearRetainingCapacity();
                 try pp.stringify(arg);
 
-                const start = pp.comp.generated_buf.items.len;
+                const start = pp.comp.generated_buf.len();
                 try pp.comp.generated_buf.appendSlice(gpa, pp.char_buf.items);
 
                 try buf.append(gpa, try pp.makeGeneratedToken(start, .string_literal, tokFromRaw(raw)));
@@ -1984,7 +1983,7 @@ fn expandFuncMacro(
                         try pp.err(macro_tok, .expected_arguments, .{ 1, 0 });
                         break :blk false;
                     } else try pp.handleBuiltinMacro(kind, arg, macro_tok.loc, eval_ctx);
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
 
                     try pp.comp.generated_buf.print(gpa, "{}\n", .{@intFromBool(result)});
                     try buf.append(gpa, try pp.makeGeneratedToken(start, .pp_num, tokFromRaw(raw)));
@@ -2037,7 +2036,7 @@ fn expandFuncMacro(
                             const attr_str = pp.expandedSlice(attr_ident.?);
                             const exists = Attribute.Namespaced.fromString(.standard, vendor_str, attr_str) != null;
 
-                            const start = pp.comp.generated_buf.items.len;
+                            const start = pp.comp.generated_buf.len();
                             try pp.comp.generated_buf.appendSlice(gpa, if (exists) "1\n" else "0\n");
                             try buf.append(gpa, try pp.makeGeneratedToken(start, .pp_num, tokFromRaw(raw)));
                             continue;
@@ -2057,7 +2056,7 @@ fn expandFuncMacro(
                         const attr_str = Attribute.normalize(pp.expandedSlice(attr_ident.?));
                         break :res attrs.get(attr_str) orelse not_found;
                     };
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     try pp.comp.generated_buf.appendSlice(gpa, result);
                     try buf.append(gpa, try pp.makeGeneratedToken(start, .pp_num, tokFromRaw(raw)));
                 },
@@ -2098,7 +2097,7 @@ fn expandFuncMacro(
                         defer gpa.free(contents);
                         break :res if (contents.len != 0) "1\n" else "2\n";
                     };
-                    const start = pp.comp.generated_buf.items.len;
+                    const start = pp.comp.generated_buf.len();
                     try pp.comp.generated_buf.appendSlice(gpa, result);
                     try buf.append(gpa, try pp.makeGeneratedToken(start, .pp_num, tokFromRaw(raw)));
                 },
@@ -2662,7 +2661,7 @@ fn unescapeUcn(pp: *Preprocessor, tok: TokenWithExpansionLocs) !TokenWithExpansi
             const gpa = pp.comp.gpa;
             if (mem.findScalar(u8, identifier, '\\') != null) {
                 @branchHint(.cold);
-                const start = pp.comp.generated_buf.items.len;
+                const start = pp.comp.generated_buf.len();
                 try pp.comp.generated_buf.ensureUnusedCapacity(gpa, identifier.len + 1);
                 var identifier_parser: text_literal.Parser = .{
                     .comp = pp.comp,
@@ -2829,18 +2828,17 @@ fn pasteTokens(pp: *Preprocessor, lhs_toks: *ExpandBuf, rhs_toks: []const TokenW
     };
     defer TokenWithExpansionLocs.free(lhs.expansion_locs, gpa);
 
-    const start = pp.comp.generated_buf.items.len;
+    const start = pp.comp.generated_buf.len();
     const end = start + pp.expandedSlice(lhs).len + pp.expandedSlice(rhs).len;
-    try pp.comp.generated_buf.ensureTotalCapacity(gpa, end + 2); // +2 for a newline and null terminator
+    try pp.comp.generated_buf.ensureTotalCapacity(gpa, end + 1); // +1 for a newline
     // We cannot use the same slices here since they might be invalidated by `ensureCapacity`
     pp.comp.generated_buf.appendSliceAssumeCapacity(pp.expandedSlice(lhs));
     pp.comp.generated_buf.appendSliceAssumeCapacity(pp.expandedSlice(rhs));
-    pp.comp.generated_buf.appendSliceAssumeCapacity("\n\x00");
-    defer pp.comp.generated_buf.items.len -= 1; // remove redundant null terminator
+    pp.comp.generated_buf.appendAssumeCapacity('\n');
 
     // Try to tokenize the result.
     var tmp_tokenizer: Tokenizer = .{
-        .buf = pp.comp.generated_buf.items[0 .. pp.comp.generated_buf.items.len - 1 :0],
+        .buf = pp.comp.generated_buf.itemsWithNullTerminator(),
         .langopts = pp.comp.langopts,
         .index = @intCast(start),
         .source = .generated,
@@ -2858,7 +2856,7 @@ fn pasteTokens(pp: *Preprocessor, lhs_toks: *ExpandBuf, rhs_toks: []const TokenW
     try lhs_toks.append(gpa, generated_token);
 
     if (next.id != .nl and next.id != .eof) {
-        try pp.err(lhs, .pasting_formed_invalid, .{pp.comp.generated_buf.items[start..end]});
+        try pp.err(lhs, .pasting_formed_invalid, .{pp.comp.generated_buf.itemsWithNullTerminator()[start..end]});
         try lhs_toks.append(gpa, tokFromRaw(next));
     }
 
@@ -3337,18 +3335,18 @@ fn embed(pp: *Preprocessor, tokenizer: *Tokenizer) MacroError!void {
     // and correctly account for the target's endianness
     {
         const byte = embed_bytes[0];
-        const start = pp.comp.generated_buf.items.len;
+        const start = pp.comp.generated_buf.len();
         try pp.comp.generated_buf.print(gpa, "{d}", .{byte});
         pp.addTokenAssumeCapacity(try pp.makeGeneratedToken(start, .embed_byte, filename_tok));
     }
 
     for (embed_bytes[1..]) |byte| {
-        const start = pp.comp.generated_buf.items.len;
+        const start = pp.comp.generated_buf.len();
         try pp.comp.generated_buf.print(gpa, ",{d}", .{byte});
         pp.addTokenAssumeCapacity(.{ .id = .comma, .loc = .{ .id = .generated, .byte_offset = @intCast(start) } });
         pp.addTokenAssumeCapacity(try pp.makeGeneratedToken(start + 1, .embed_byte, filename_tok));
     }
-    try pp.comp.generated_buf.append(gpa, '\n');
+    try pp.comp.generated_buf.appendSlice(gpa, "\n");
 
     try it.addTokens(suffix);
 }
@@ -3712,7 +3710,7 @@ fn findIncludeFilenameToken(
     const include_str = (try pp.reconstructIncludeString(pp.top_expansion_buf.items, embed_args orelse &dummy_trailing_toks, tokFromRaw(first))) orelse {
         return error.InvalidInclude;
     };
-    const start = pp.comp.generated_buf.items.len;
+    const start = pp.comp.generated_buf.len();
     try pp.comp.generated_buf.appendSlice(gpa, include_str);
 
     // Check for trailing tokens
