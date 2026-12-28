@@ -1224,7 +1224,7 @@ fn applyCallingConvention(wip: *Wip) !void {
                 return;
             }
 
-            if (base_qt._index == .declarator_combine) {
+            if (base_qt.index == .declarator_combine) {
                 // Incomplete declarator, try again later.
                 attr.used_as_type_attr = false;
                 return;
@@ -1338,7 +1338,7 @@ fn applyCallingConvention(wip: *Wip) !void {
     // TODO this can overwrite a typedef
     // typedef void (*fn_ptr)(void);
     // __cdecl fn_ptr a;
-    try comp.type_store.set(comp.gpa, .{ .func = func }, @backingInt(base_qt._index));
+    try comp.type_store.set(comp.gpa, .{ .func = func }, @backingInt(base_qt.index));
 }
 
 fn applyNullability(wip: *Wip) !void {

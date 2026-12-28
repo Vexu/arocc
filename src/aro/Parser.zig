@@ -3114,9 +3114,9 @@ fn recordSpec(p: *Parser) Error!QualType {
     }
 
     if (is_struct) {
-        try p.comp.type_store.set(gpa, .{ .@"struct" = record_ty }, @backingInt(qt._index));
+        try p.comp.type_store.set(gpa, .{ .@"struct" = record_ty }, @backingInt(qt.index));
     } else {
-        try p.comp.type_store.set(gpa, .{ .@"union" = record_ty }, @backingInt(qt._index));
+        try p.comp.type_store.set(gpa, .{ .@"union" = record_ty }, @backingInt(qt.index));
     }
     return qt;
 }
@@ -3666,7 +3666,7 @@ fn enumSpec(p: *Parser) Error!QualType {
         enum_ty.decl_node = enum_decl;
         const base_type = qt.base(p.comp);
         std.debug.assert(base_type.type.@"enum".name == enum_ty.name);
-        try p.comp.type_store.set(gpa, .{ .@"enum" = enum_ty }, @backingInt(base_type.qt._index));
+        try p.comp.type_store.set(gpa, .{ .@"enum" = enum_ty }, @backingInt(base_type.qt.index));
     }
 
     // declare a symbol for the type
@@ -4038,7 +4038,7 @@ const Declarator = struct {
     fn validateExtra(p: *Parser, cur: QualType, source_tok: TokenIndex) Parser.Error!ValidationResult {
         if (cur.isInvalid()) return .nested_invalid;
         if (cur.isAuto()) return .nested_auto;
-        if (cur._index == .declarator_combine) return .declarator_combine;
+        if (cur.index == .declarator_combine) return .declarator_combine;
 
         switch (cur.type(p.comp)) {
             .pointer => |pointer_ty| {
@@ -4197,7 +4197,7 @@ fn declarator(
         _ = try p.msTypeAttribute();
 
         d.qt = try p.wip_attrs.applyTypeAttrs(p, d.qt);
-        const special_marker: QualType = .{ ._index = .declarator_combine };
+        const special_marker: QualType = .{ .index = .declarator_combine };
         var res = (try p.declarator(special_marker, kind)) orelse {
             p.tok_i = l_paren;
             break :blk;
@@ -4208,7 +4208,7 @@ fn declarator(
 
         // Correct the base type now that it is known.
         // If res.qt is the special marker there was no inner type.
-        if (res.qt._index == .declarator_combine) {
+        if (res.qt.index == .declarator_combine) {
             res.qt = outer;
             res.declarator_type = d.declarator_type;
         } else if (outer.isInvalid() or res.qt.isInvalid()) {
@@ -4217,30 +4217,30 @@ fn declarator(
             var cur = res.qt;
             while (true) {
                 switch (cur.type(p.comp)) {
-                    .pointer => |pointer_ty| if (pointer_ty.child._index != .declarator_combine) {
+                    .pointer => |pointer_ty| if (pointer_ty.child.index != .declarator_combine) {
                         cur = pointer_ty.child;
                         continue;
                     },
-                    .atomic => |atomic_ty| if (atomic_ty._index != .declarator_combine) {
+                    .atomic => |atomic_ty| if (atomic_ty.index != .declarator_combine) {
                         cur = atomic_ty;
                         continue;
                     },
-                    .array => |array_ty| if (array_ty.elem._index != .declarator_combine) {
+                    .array => |array_ty| if (array_ty.elem.index != .declarator_combine) {
                         cur = array_ty.elem;
                         continue;
                     },
-                    .func => |func_ty| if (func_ty.return_type._index != .declarator_combine) {
+                    .func => |func_ty| if (func_ty.return_type.index != .declarator_combine) {
                         cur = func_ty.return_type;
                         continue;
                     },
-                    .block => |block_ty| if (block_ty.func._index != .declarator_combine) {
+                    .block => |block_ty| if (block_ty.func.index != .declarator_combine) {
                         cur = block_ty.func;
                         continue;
                     },
                     else => unreachable,
                 }
                 // Child type is always stored in repr.data[0]
-                p.comp.type_store.types.items(.data)[@backingInt(cur._index)][0] = @bitCast(outer);
+                p.comp.type_store.types.items(.data)[@backingInt(cur.index)][0] = @bitCast(outer);
                 break;
             }
         }
@@ -4257,7 +4257,7 @@ fn declarator(
         while (true) {
             // QualType.base inlined here because of potential
             // .declarator_combine.
-            if (cur._index == .declarator_combine) break;
+            if (cur.index == .declarator_combine) break;
             if (cur.isInvalid()) break;
             if (cur.isAuto()) break;
             switch (cur.type(p.comp)) {
@@ -5917,7 +5917,7 @@ fn attributedStmt(p: *Parser, check_unused: bool) Error!Node.Index {
 
             if (!goto_expr.qt.isInvalid() and !goto_expr.qt.isPointer(p.comp)) {
                 const result_qt = try p.comp.type_store.put(gpa, .{ .pointer = .{
-                    .child = .{ .@"const" = true, ._index = .void },
+                    .child = .{ .@"const" = true, .index = .void },
                 } });
                 if (!goto_expr.qt.isRealInt(p.comp)) {
                     try p.err(expr_tok, .incompatible_arg, .{ goto_expr.qt, result_qt });
@@ -11149,7 +11149,7 @@ fn primaryExpr(p: *Parser, eval: bool) Error!?Result {
 fn makePredefinedIdentifier(p: *Parser, slice: []const u8) !Result {
     const gpa = p.comp.gpa;
     const array_qt = try p.comp.type_store.put(gpa, .{ .array = .{
-        .elem = .{ .@"const" = true, ._index = .int_char },
+        .elem = .{ .@"const" = true, .index = .int_char },
         .len = .{ .fixed = slice.len },
     } });
 

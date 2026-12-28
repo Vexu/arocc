@@ -72,7 +72,7 @@ const Repr = struct {
     };
 };
 
-const Index = enum(u29) {
+pub const Index = enum(u29) {
     /// A NaN-like poison value
     /// Can only be nested in function types.
     invalid = std.math.maxInt(u29) - 0,
@@ -133,64 +133,64 @@ pub const QualType = bitpack struct(u32) {
     @"volatile": bool = false,
     restrict: bool = false,
 
-    _index: Index,
+    index: Index,
 
-    pub const invalid: QualType = .{ ._index = .invalid };
-    pub const auto_type: QualType = .{ ._index = .auto_type };
-    pub const c23_auto: QualType = .{ ._index = .c23_auto };
-    pub const @"void": QualType = .{ ._index = .void };
-    pub const @"bool": QualType = .{ ._index = .bool };
-    pub const nullptr_t: QualType = .{ ._index = .nullptr_t };
-    pub const char: QualType = .{ ._index = .int_char };
-    pub const schar: QualType = .{ ._index = .int_schar };
-    pub const uchar: QualType = .{ ._index = .int_uchar };
-    pub const short: QualType = .{ ._index = .int_short };
-    pub const ushort: QualType = .{ ._index = .int_ushort };
-    pub const int: QualType = .{ ._index = .int_int };
-    pub const uint: QualType = .{ ._index = .int_uint };
-    pub const long: QualType = .{ ._index = .int_long };
-    pub const ulong: QualType = .{ ._index = .int_ulong };
-    pub const long_long: QualType = .{ ._index = .int_long_long };
-    pub const ulong_long: QualType = .{ ._index = .int_ulong_long };
-    pub const int128: QualType = .{ ._index = .int_int128 };
-    pub const uint128: QualType = .{ ._index = .int_uint128 };
-    pub const int24: QualType = .{ ._index = .int_int24 };
-    pub const uint24: QualType = .{ ._index = .int_uint24 };
-    pub const bf16: QualType = .{ ._index = .float_bf16 };
-    pub const fp16: QualType = .{ ._index = .float_fp16 };
-    pub const float16: QualType = .{ ._index = .float_float16 };
-    pub const float: QualType = .{ ._index = .float_float };
-    pub const double: QualType = .{ ._index = .float_double };
-    pub const long_double: QualType = .{ ._index = .float_long_double };
-    pub const float128: QualType = .{ ._index = .float_float128 };
-    pub const float32: QualType = .{ ._index = .float_float32 };
-    pub const float64: QualType = .{ ._index = .float_float64 };
-    pub const float32x: QualType = .{ ._index = .float_float32x };
-    pub const float64x: QualType = .{ ._index = .float_float64x };
-    pub const float128x: QualType = .{ ._index = .float_float128x };
-    pub const dfloat32: QualType = .{ ._index = .float_dfloat32 };
-    pub const dfloat64: QualType = .{ ._index = .float_dfloat64 };
-    pub const dfloat128: QualType = .{ ._index = .float_dfloat128 };
-    pub const dfloat64x: QualType = .{ ._index = .float_dfloat64x };
-    pub const mfp8: QualType = .{ ._index = .mfp8 };
-    pub const void_pointer: QualType = .{ ._index = .void_pointer };
-    pub const char_pointer: QualType = .{ ._index = .char_pointer };
-    pub const int_pointer: QualType = .{ ._index = .int_pointer };
+    pub const invalid: QualType = .{ .index = .invalid };
+    pub const auto_type: QualType = .{ .index = .auto_type };
+    pub const c23_auto: QualType = .{ .index = .c23_auto };
+    pub const @"void": QualType = .{ .index = .void };
+    pub const @"bool": QualType = .{ .index = .bool };
+    pub const nullptr_t: QualType = .{ .index = .nullptr_t };
+    pub const char: QualType = .{ .index = .int_char };
+    pub const schar: QualType = .{ .index = .int_schar };
+    pub const uchar: QualType = .{ .index = .int_uchar };
+    pub const short: QualType = .{ .index = .int_short };
+    pub const ushort: QualType = .{ .index = .int_ushort };
+    pub const int: QualType = .{ .index = .int_int };
+    pub const uint: QualType = .{ .index = .int_uint };
+    pub const long: QualType = .{ .index = .int_long };
+    pub const ulong: QualType = .{ .index = .int_ulong };
+    pub const long_long: QualType = .{ .index = .int_long_long };
+    pub const ulong_long: QualType = .{ .index = .int_ulong_long };
+    pub const int128: QualType = .{ .index = .int_int128 };
+    pub const uint128: QualType = .{ .index = .int_uint128 };
+    pub const int24: QualType = .{ .index = .int_int24 };
+    pub const uint24: QualType = .{ .index = .int_uint24 };
+    pub const bf16: QualType = .{ .index = .float_bf16 };
+    pub const fp16: QualType = .{ .index = .float_fp16 };
+    pub const float16: QualType = .{ .index = .float_float16 };
+    pub const float: QualType = .{ .index = .float_float };
+    pub const double: QualType = .{ .index = .float_double };
+    pub const long_double: QualType = .{ .index = .float_long_double };
+    pub const float128: QualType = .{ .index = .float_float128 };
+    pub const float32: QualType = .{ .index = .float_float32 };
+    pub const float64: QualType = .{ .index = .float_float64 };
+    pub const float32x: QualType = .{ .index = .float_float32x };
+    pub const float64x: QualType = .{ .index = .float_float64x };
+    pub const float128x: QualType = .{ .index = .float_float128x };
+    pub const dfloat32: QualType = .{ .index = .float_dfloat32 };
+    pub const dfloat64: QualType = .{ .index = .float_dfloat64 };
+    pub const dfloat128: QualType = .{ .index = .float_dfloat128 };
+    pub const dfloat64x: QualType = .{ .index = .float_dfloat64x };
+    pub const mfp8: QualType = .{ .index = .mfp8 };
+    pub const void_pointer: QualType = .{ .index = .void_pointer };
+    pub const char_pointer: QualType = .{ .index = .char_pointer };
+    pub const int_pointer: QualType = .{ .index = .int_pointer };
 
     pub fn isInvalid(qt: QualType) bool {
-        return qt._index == .invalid;
+        return qt.index == .invalid;
     }
 
     pub fn isAutoType(qt: QualType) bool {
-        return qt._index == .auto_type;
+        return qt.index == .auto_type;
     }
 
     pub fn isC23Auto(qt: QualType) bool {
-        return qt._index == .c23_auto;
+        return qt.index == .c23_auto;
     }
 
     pub fn isAuto(qt: QualType) bool {
-        return qt._index == .auto_type or qt._index == .c23_auto;
+        return qt.index == .auto_type or qt.index == .c23_auto;
     }
 
     pub fn isQualified(qt: QualType) bool {
@@ -198,7 +198,7 @@ pub const QualType = bitpack struct(u32) {
     }
 
     pub fn unqualified(qt: QualType) QualType {
-        return .{ ._index = qt._index };
+        return .{ .index = qt.index };
     }
 
     /// Return the underlying value type of an atomic type, or the original type otherwise.
@@ -208,7 +208,7 @@ pub const QualType = bitpack struct(u32) {
 
     pub fn withQualifiers(target: QualType, quals_from: QualType) QualType {
         return .{
-            ._index = target._index,
+            .index = target.index,
             .@"const" = quals_from.@"const",
             .@"volatile" = quals_from.@"volatile",
             .restrict = quals_from.restrict,
@@ -216,7 +216,7 @@ pub const QualType = bitpack struct(u32) {
     }
 
     pub fn @"type"(qt: QualType, comp: *const Compilation) Type {
-        switch (qt._index) {
+        switch (qt.index) {
             .invalid => unreachable,
             .auto_type => unreachable,
             .c23_auto => unreachable,
@@ -263,7 +263,7 @@ pub const QualType = bitpack struct(u32) {
             else => {},
         }
 
-        const repr = comp.type_store.types.get(@backingInt(qt._index));
+        const repr = comp.type_store.types.get(@backingInt(qt.index));
         return switch (repr.tag) {
             .complex => .{ .complex = @bitCast(repr.data[0]) },
             .atomic => .{ .atomic = @bitCast(repr.data[0]) },
@@ -506,7 +506,7 @@ pub const QualType = bitpack struct(u32) {
     }
 
     pub fn getRecord(qt: QualType, comp: *const Compilation) ?Type.Record {
-        switch (qt._index) {
+        switch (qt.index) {
             .invalid, .auto_type, .c23_auto => return null,
             else => {},
         }
@@ -518,7 +518,7 @@ pub const QualType = bitpack struct(u32) {
 
     pub fn get(qt: QualType, comp: *const Compilation, comptime tag: std.meta.Tag(Type)) ?@FieldType(Type, @tagName(tag)) {
         comptime std.debug.assert(tag != .typeof and tag != .typedef);
-        switch (qt._index) {
+        switch (qt.index) {
             .invalid, .auto_type, .c23_auto => return null,
             else => {},
         }
@@ -1150,7 +1150,7 @@ pub const QualType = bitpack struct(u32) {
 
     pub fn eql(a_qt: QualType, b_qt: QualType, comp: *const Compilation) bool {
         if (a_qt.isInvalid() or b_qt.isInvalid()) return false;
-        if (a_qt._index == b_qt._index) return true;
+        if (a_qt.index == b_qt.index) return true;
 
         const a_type_qt = a_qt.base(comp);
         const a_type = a_type_qt.type;
@@ -1257,7 +1257,7 @@ pub const QualType = bitpack struct(u32) {
                 const b_vector = b_type.vector;
                 return a_vector.eql(b_vector, comp, false);
             },
-            .@"struct", .@"union", .@"enum" => return a_type_qt.qt._index == b_type_qt.qt._index,
+            .@"struct", .@"union", .@"enum" => return a_type_qt.qt.index == b_type_qt.qt.index,
             .block => |a_block| return a_block.func.eql(b_type.block.func, comp),
 
             .typeof => unreachable, // Never returned from base()
@@ -2230,7 +2230,7 @@ pub fn deinit(ts: *TypeStore, gpa: Allocator) void {
 }
 
 pub fn put(ts: *TypeStore, gpa: Allocator, ty: Type) Allocator.Error!QualType {
-    return .{ ._index = try ts.putExtra(gpa, ty) };
+    return .{ .index = try ts.putExtra(gpa, ty) };
 }
 
 pub fn putExtra(ts: *TypeStore, gpa: Allocator, ty: Type) Allocator.Error!Index {
@@ -2284,7 +2284,7 @@ pub fn putExtra(ts: *TypeStore, gpa: Allocator, ty: Type) Allocator.Error!Index 
 }
 
 pub fn setFuncReturnType(ts: *TypeStore, func_qt: QualType, return_qt: QualType) void {
-    const index = @backingInt(func_qt._index);
+    const index = @backingInt(func_qt.index);
     var repr = ts.types.get(index);
     std.debug.assert(switch (repr.tag) {
         .func,
@@ -2724,8 +2724,8 @@ pub fn initNamedTypes(ts: *TypeStore, comp: *Compilation) Allocator.Error!void {
 }
 
 fn generateNsConstantStringType(ts: *TypeStore, comp: *Compilation) !QualType {
-    const const_int_ptr: QualType = .{ .@"const" = true, ._index = .int_pointer };
-    const const_char_ptr: QualType = .{ .@"const" = true, ._index = .char_pointer };
+    const const_int_ptr: QualType = .{ .@"const" = true, .index = .int_pointer };
+    const const_char_ptr: QualType = .{ .@"const" = true, .index = .char_pointer };
 
     var record: Type.Record = .{
         .name = try comp.internString("__NSConstantString_tag"),
@@ -2962,7 +2962,7 @@ pub fn dumpLayouts(comp: *const Compilation, term: std.Io.Terminal) std.Io.Termi
 
     for (comp.type_store.types.items(.tag), 0..) |tag, i| {
         if (tag != .@"struct" and tag != .@"union") continue;
-        const qt: QualType = .{ ._index = @fromBackingInt(@intCast(i)) };
+        const qt: QualType = .{ .index = @fromBackingInt(@intCast(i)) };
         const record = qt.getRecord(comp).?;
         const layout = record.layout.?;
 
