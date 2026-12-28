@@ -9182,6 +9182,7 @@ fn builtinVaArg(p: *Parser, builtin_tok: TokenIndex) Error!Result {
     const ty = try p.expectTypeName(.r_paren);
     try p.expectClosing(l_paren, .r_paren);
 
+    if (va_list.qt.isInvalid()) return error.ParsingFailed;
     if (!va_list.qt.eql(p.comp.type_store.va_list, p.comp)) {
         try p.err(va_list_tok, .incompatible_va_arg, .{va_list.qt});
         return error.ParsingFailed;
