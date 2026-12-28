@@ -1421,7 +1421,7 @@ fn processSource(
     const comp = d.comp;
     const io = comp.io;
     const gpa = comp.gpa;
-    comp.generated_buf.items.len = 0;
+    comp.generated_buf.clearRetainingCapacity();
     const prev_total = d.diagnostics.errors;
 
     var pp = try Preprocessor.init(comp, .{
