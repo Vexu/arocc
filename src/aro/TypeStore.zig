@@ -1320,9 +1320,12 @@ pub const QualType = bitpack struct(u32) {
         loop: switch (qt.type(comp)) {
             .pointer => |pointer| continue :loop pointer.child.type(comp),
             .func => |func| {
+                // Invalid parameter and return types are printed as int during error recovery.
                 for (func.params) |param| {
+                    if (param.qt.isInvalid()) continue;
                     if (param.qt.shouldDesugar(comp)) return true;
                 }
+                if (func.return_type.isInvalid()) return false;
                 continue :loop func.return_type.type(comp);
             },
             .typeof => return true,

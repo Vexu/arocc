@@ -147,17 +147,25 @@ pub const Kind = enum {
     }
 };
 
-pub const Ascii = struct {
-    val: u7,
+fn asPrintableByte(word: u32) ?u8 {
+    if (word > std.math.maxInt(u8)) {
+        return null;
+    }
+    const casted: u8 = @truncate(word);
+    return if (std.ascii.isPrint(casted)) casted else null;
+}
 
-    pub fn init(val: anytype) Ascii {
-        return .{ .val = @intCast(val) };
+pub const Escape = struct {
+    val: u32,
+
+    pub fn init(val: u32) Escape {
+        return .{ .val = val };
     }
 
-    pub fn format(ctx: Ascii, w: *std.Io.Writer, fmt: []const u8) std.Io.Writer.Error!usize {
+    pub fn format(ctx: Escape, w: *std.Io.Writer, fmt: []const u8) std.Io.Writer.Error!usize {
         const i = Diagnostics.templateIndex(w, fmt, "{c}");
-        if (std.ascii.isPrint(ctx.val)) {
-            try w.writeByte(ctx.val);
+        if (asPrintableByte(ctx.val)) |byte| {
+            try w.writeByte(byte);
         } else {
             try w.print("x{x:0>2}", .{ctx.val});
         }
@@ -472,7 +480,7 @@ pub const Parser = struct {
 
         p.i += 2;
         if (p.i >= p.literal.len or !std.ascii.isHex(p.literal[p.i])) {
-            try p.err(.missing_hex_escape, .{Ascii.init(kind)});
+            try p.err(.missing_hex_escape, .{Escape.init(kind)});
             return null;
         }
         const expected_len: usize = if (kind == 'u') 4 else 8;
@@ -518,9 +526,9 @@ pub const Parser = struct {
             const is_error = !p.comp.langopts.standard.atLeast(.c23);
             if (val >= 0x20 and val <= 0x7F) {
                 if (is_error) {
-                    try p.err(.ucn_basic_char_error, .{Ascii.init(val)});
+                    try p.err(.ucn_basic_char_error, .{Escape.init(val)});
                 } else if (!p.comp.langopts.standard.atLeast(.c23)) {
-                    try p.warn(.ucn_basic_char_warning, .{Ascii.init(val)});
+                    try p.warn(.ucn_basic_char_warning, .{Escape.init(val)});
                 }
             } else {
                 if (is_error) {
@@ -553,12 +561,12 @@ pub const Parser = struct {
             'b' => return .{ .value = 0x08 },
             'e', 'E' => {
                 p.offset += @intCast(p.i);
-                try p.warn(.non_standard_escape_char, .{Ascii.init(c)});
+                try p.warn(.non_standard_escape_char, .{Escape.init(c)});
                 return .{ .value = 0x1B };
             },
             '(', '{', '[', '%' => {
                 p.offset += @intCast(p.i);
-                try p.warn(.non_standard_escape_char, .{Ascii.init(c)});
+                try p.warn(.non_standard_escape_char, .{Escape.init(c)});
                 return .{ .value = c };
             },
             'f' => return .{ .value = 0x0C },
@@ -568,7 +576,7 @@ pub const Parser = struct {
             'u', 'U' => unreachable, // handled by parseUnicodeEscape
             else => {
                 p.offset += @intCast(p.i);
-                try p.warn(.unknown_escape_sequence, .{Ascii.init(c)});
+                try p.warn(.unknown_escape_sequence, .{Escape.init(c)});
                 return .{ .value = c };
             },
         }
@@ -602,7 +610,7 @@ pub const Parser = struct {
         }
         if (count == 0) {
             std.debug.assert(base == .hex);
-            try p.err(.missing_hex_escape, .{Ascii.init('x')});
+            try p.err(.missing_hex_escape, .{Escape.init('x')});
         }
         return val;
     }

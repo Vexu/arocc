@@ -115,10 +115,10 @@ fn emitSingleValue(c: *AsmCodeGen, qt: QualType, node: Node.Index) !void {
         //  Handle truncated initializers e.g. char x[3] = "hello";
         //  Zero out remaining bytes if initializer is shorter than storage capacity
         //  Handle non-char strings
-        const bytes = value.toBytes(c.comp);
-        const directive = if (bytes.len > bit_size / 8) "ascii" else "string";
+        const bytes = c.comp.interner.get(value.ref()).bytes;
+        const directive = if (bytes.data.len > bit_size / 8) "ascii" else "string";
         try c.data.print("  .{s} ", .{directive});
-        try Value.printString(bytes, qt, c.comp, c.data, .quoted);
+        try Value.printString(bytes, c.data, .quoted);
 
         try c.data.writeByte('\n');
     } else unreachable;

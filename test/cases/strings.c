@@ -23,6 +23,16 @@ char * const string_array[] = {
     "string",
 };
 
+_Static_assert(((const char *)"abc")[0] == 'a', "");
+_Static_assert(!__builtin_constant_p(((int *)"abc")[0]), "");
+int **p = "";
+_Static_assert(u"abc"[1] == 'b', "");
+_Static_assert(U"abc"[2] == 'c', "");
+
+// Identical bytes with different character widths must remain distinct.
+_Static_assert("\0"[1] == 0, "");
+_Static_assert(u""[0] == 0, "");
+
 /** manifest:
 syntax
 
@@ -35,4 +45,5 @@ strings.c:9:19: error: invalid universal character
 strings.c:10:19: error: invalid universal character
 strings.c:11:19: error: invalid universal character
 strings.c:15:23: warning: use of non-standard escape character '\e' [-Wpedantic]
+strings.c:28:11: warning: incompatible pointer types initializing 'int **' from incompatible type 'char [1]' [-Wincompatible-pointer-types]
 */

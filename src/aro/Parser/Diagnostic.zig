@@ -1034,6 +1034,11 @@ pub const func_init: Diagnostic = .{
     .kind = .@"error",
 };
 
+pub const storage_float_init: Diagnostic = .{
+    .fmt = "illegal initializer type {qt}",
+    .kind = .@"error",
+};
+
 pub const incompatible_init: Diagnostic = .{
     .fmt = "initializing {qt} from incompatible type {qt}",
     .kind = .@"error",

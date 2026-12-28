@@ -495,8 +495,8 @@ pub const Parser = struct {
 
         if (!prefix.digitAllowed(buf[0])) {
             switch (prefix) {
-                .binary => try p.err(.invalid_binary_digit, .{text_literal.Ascii.init(buf[0])}),
-                .octal => try p.err(.invalid_octal_digit, .{text_literal.Ascii.init(buf[0])}),
+                .binary => try p.err(.invalid_binary_digit, .{text_literal.Escape.init(buf[0])}),
+                .octal => try p.err(.invalid_octal_digit, .{text_literal.Escape.init(buf[0])}),
                 .hex => try p.err(.invalid_int_suffix, .{buf}),
                 .decimal => unreachable,
             }
@@ -515,16 +515,16 @@ pub const Parser = struct {
                     switch (prefix) {
                         .hex => continue,
                         .decimal => return buf[0..idx],
-                        .binary => try p.err(.invalid_binary_digit, .{text_literal.Ascii.init(c)}),
-                        .octal => try p.err(.invalid_octal_digit, .{text_literal.Ascii.init(c)}),
+                        .binary => try p.err(.invalid_binary_digit, .{text_literal.Escape.init(c)}),
+                        .octal => try p.err(.invalid_octal_digit, .{text_literal.Escape.init(c)}),
                     }
                     return error.ParsingFailed;
                 },
                 '0'...'9', 'a'...'d', 'A'...'D', 'f', 'F' => {
                     if (!prefix.digitAllowed(c)) {
                         switch (prefix) {
-                            .binary => try p.err(.invalid_binary_digit, .{text_literal.Ascii.init(c)}),
-                            .octal => try p.err(.invalid_octal_digit, .{text_literal.Ascii.init(c)}),
+                            .binary => try p.err(.invalid_binary_digit, .{text_literal.Escape.init(c)}),
+                            .octal => try p.err(.invalid_octal_digit, .{text_literal.Escape.init(c)}),
                             .decimal, .hex => try p.err(.invalid_int_suffix, .{buf[idx..]}),
                         }
                         return error.ParsingFailed;

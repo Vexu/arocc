@@ -91,6 +91,17 @@ void returning_void(void) {
     return desugar_func_ty();
 }
 
+unknown invalid_return(void) {
+    invalid_return + 0;
+    0 + invalid_func;
+    *invalid_return;
+    -invalid_return;
+    ~invalid_return;
+    !invalid_return;
+    __real__ invalid_return;
+    __imag__ invalid_return;
+}
+
 /** manifest:
 syntax
 args = -Wno-deprecated-non-prototype -std=c17
@@ -109,4 +120,5 @@ functions.c:79:6: error: redefinition of 'no_params' with a different type
 functions.c:78:6: note: previous definition is here
 functions.c:81:19: error: '__auto_type' not allowed in function prototype
 functions.c:87:16: warning: incompatible pointer types initializing 'int *' from incompatible type 'foo (foo)' (aka 'int (int)') [-Wincompatible-pointer-types]
+functions.c:94:1: error: unknown type name 'unknown'
 */
