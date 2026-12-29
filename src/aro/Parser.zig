@@ -9410,7 +9410,8 @@ fn computeOffsetExtra(p: *Parser, node: Node.Index, offset_so_far: *Value) !Valu
         .decl_ref_expr => return p.pointerValue(node, offset_so_far.*),
         .array_access_expr => |access| {
             const index_val = p.tree.value_map.get(access.index) orelse return .{};
-            var size = try Value.int(access.qt.sizeof(p.comp), p.comp);
+            const elem_size = access.qt.sizeofOrNull(p.comp) orelse return .{};
+            var size = try Value.int(elem_size, p.comp);
             const mul_overflow = try size.mul(size, index_val, p.comp.type_store.ptrdiff, p.comp);
 
             const add_overflow = try offset_so_far.add(size, offset_so_far.*, p.comp.type_store.ptrdiff, p.comp);
