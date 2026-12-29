@@ -39,6 +39,11 @@ _Static_assert(sizeof ((char [3]){"foo"}) == 3, "");
 
 auto invalid_global = (register int){1};
 
+void invalid_literal_type(void) {
+    (void)(_Atomic()){missing};
+    (void)sizeof (_Atomic()){0};
+}
+
 /** manifest:
 syntax
 args = -std=c23
@@ -48,4 +53,7 @@ compound literals.c:29:5: error: address of register variable requested
 compound literals.c:30:5: warning: expression result unused [-Wunused-value]
 compound literals.c:31:7: error: compound literal cannot have extern storage class
 compound literals.c:40:37: error: file scope compound literal specifies 'register'
+compound literals.c:43:20: error: expected a type
+compound literals.c:43:23: error: use of undeclared identifier 'missing'
+compound literals.c:44:27: error: expected a type
 */

@@ -9928,7 +9928,7 @@ fn compoundLiteral(p: *Parser, l_paren: TokenIndex, decl_spec: DeclSpec) Error!R
     const qt = d.qt;
 
     var incomplete_array_ty = false;
-    switch (qt.base(p.comp).type) {
+    if (!qt.isInvalid()) switch (qt.base(p.comp).type) {
         .func => try p.err(p.tok_i, .func_init, .{}),
         .array => |array_ty| if (array_ty.len == .variable) {
             try p.err(p.tok_i, .vla_init, .{});
@@ -9939,7 +9939,7 @@ fn compoundLiteral(p: *Parser, l_paren: TokenIndex, decl_spec: DeclSpec) Error!R
             try p.err(p.tok_i, .variable_incomplete_ty, .{qt});
             return error.ParsingFailed;
         },
-    }
+    };
 
     const init_context = p.init_context;
     defer p.init_context = init_context;
