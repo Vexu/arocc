@@ -3875,7 +3875,7 @@ fn dumpNode(
         },
         .record_field => |field| {
             const name_tok_id = tree.tokens.items(.id)[field.name_or_first_tok];
-            if (name_tok_id == .identifier or name_tok_id == .extended_identifier) {
+            if (name_tok_id.isIdentifier()) {
                 try w.splatByteAll(' ', level + half);
                 try w.writeAll("name: ");
                 try term.setColor(NAME);

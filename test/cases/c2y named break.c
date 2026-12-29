@@ -13,7 +13,7 @@ static void named_break(int a) {
     }
     other:;
     for (;;) {
-        #pragma GCC diagnostic warning "-Wc2y-extensions"
+        #pragma GCC diagnostic warning "-Wpre-c2y-compat"
         continue other;
     }
 }
@@ -23,6 +23,6 @@ syntax
 args = -std=c2y
 
 c2y named break.c:12:22: error: 'continue' label refers to a switch statement
-c2y named break.c:17:18: warning: named 'continue' is a C2y extension [-Wc2y-extensions]
+c2y named break.c:17:18: warning: named 'continue' is incompatible with C standards before C2y [-Wpre-c2y-compat]
 c2y named break.c:17:18: error: 'continue' label does not name an enclosing loop or switch
 */

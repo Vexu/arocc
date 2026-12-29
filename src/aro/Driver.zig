@@ -847,7 +847,7 @@ pub fn parseArgs(
             try d.link_objects.append(gpa, arg);
         } else {
             const source = d.addSource(arg) catch |er| {
-                return d.fatal("unable to add source file '{s}': {s}", .{ arg, errorDescription(er) });
+                return d.fatal("unable to add source file '{s}': {t}", .{ arg, er });
             };
             try d.inputs.append(gpa, source);
         }
@@ -931,7 +931,7 @@ fn addSource(d: *Driver, path: []const u8) !Source {
 
 fn findIncludeCLI(d: *Driver, path: []const u8, kind: []const u8) !Source {
     const source = (d.comp.findInclude(path, .{ .id = .keyword_include, .source = .generated }, .cli, .first) catch |er|
-        return d.fatal("unable to add {s} file '{s}': {s}", .{ kind, path, errorDescription(er) })) orelse
+        return d.fatal("unable to add {s} file '{s}': {t}", .{ kind, path, er })) orelse
         return d.fatal("unable to add {s} file '{s}': NotFound", .{ kind, path });
     return source;
 }
@@ -968,8 +968,8 @@ pub fn warn(d: *Driver, fmt: []const u8, args: anytype) Compilation.Error!void {
 
 fn unsupportedOptionForTarget(d: *Driver, target: *const Target, opt: []const u8) Compilation.Error!void {
     try d.err(
-        "unsupported option '{s}' for target '{s}-{s}-{s}'",
-        .{ opt, @tagName(target.cpu.arch), @tagName(target.os.tag), @tagName(target.abi) },
+        "unsupported option '{s}' for target '{t}-{t}-{t}'",
+        .{ opt, target.cpu.arch, target.os.tag, target.abi },
     );
 }
 
@@ -1131,10 +1131,8 @@ fn parseTarget(
         var zig_target_arena: std.heap.ArenaAllocator = .init(d.comp.gpa);
         defer zig_target_arena.deinit();
         var zig_target_diags: std.zig.system.ResolveTargetDiagnostics = .none;
-        break :b std.zig.system.resolveTargetQuery(d.comp.io, zig_target_arena.allocator(), query, &zig_target_diags) catch |e| {
-            const diags_str = try zig_target_arena.allocator().print("{f}", .{zig_target_diags.fmt(&query, e)});
-            return d.fatal("{s}", .{diags_str});
-        };
+        break :b std.zig.system.resolveTargetQuery(d.comp.io, zig_target_arena.allocator(), query, &zig_target_diags) catch |e|
+            return d.fatal("{f}", .{zig_target_diags.fmt(&query, e)});
     };
 
     if (zig_target.cCharSignedness() == null) {
@@ -1168,7 +1166,7 @@ fn parseTarget(
     return target;
 }
 
-pub fn fatal(d: *Driver, comptime fmt: []const u8, args: anytype) error{ FatalError, OutOfMemory } {
+pub fn fatal(d: *Driver, fmt: []const u8, args: anytype) error{ FatalError, OutOfMemory } {
     var bfa_buf: [1024]u8 = undefined;
     var bfa: std.heap.BufferFirstAllocator = .init(&bfa_buf, d.comp.gpa);
     var allocating: std.Io.Writer.Allocating = .init(bfa.allocator());
@@ -1216,27 +1214,6 @@ pub fn detectMode(d: *Driver, file: std.Io.File) std.Io.Cancelable!std.Io.Termin
     return if (force_color) .escape_codes else .no_color;
 }
 
-pub fn errorDescription(e: anyerror) []const u8 {
-    return switch (e) {
-        error.OutOfMemory => "ran out of memory",
-        error.FileNotFound => "file not found",
-        error.IsDir => "is a directory",
-        error.NotDir => "is not a directory",
-        error.NotOpenForReading => "file is not open for reading",
-        error.NotOpenForWriting => "file is not open for writing",
-        error.BadPathName => "bad path name",
-        error.FileBusy => "file is busy",
-        error.NameTooLong => "file name is too long",
-        error.AccessDenied => "access denied",
-        error.FileTooBig => "file is too big",
-        error.ProcessFdQuotaExceeded, error.SystemFdQuotaExceeded => "ran out of file descriptors",
-        error.SystemResources => "ran out of system resources",
-        error.FatalError => "a fatal error occurred",
-        error.Unexpected => "an unexpected error occurred",
-        else => @errorName(e),
-    };
-}
-
 /// The entry point of the Aro compiler.
 /// **MAY call `exit` if `fast_exit` is set.**
 pub fn main(d: *Driver, aro_name: []const u8, args: []const []const u8, comptime fast_exit: bool, asm_gen_fn: ?AsmCodeGenFn) (Compilation.Error || std.Io.Cancelable)!void {
@@ -1249,7 +1226,7 @@ pub fn main(d: *Driver, aro_name: []const u8, args: []const []const u8, comptime
         var stdout_buf: [256]u8 = undefined;
         var stdout = std.Io.File.stdout().writer(d.comp.io, &stdout_buf);
         if (parseArgs(d, &tc_opts, &stdout.interface, &macro_buf, args) catch |er| switch (er) {
-            error.WriteFailed => return d.fatal("failed to write to stdout: {s}", .{errorDescription(er)}),
+            error.WriteFailed => return d.fatal("failed to write to stdout: {t}", .{er}),
             error.OutOfMemory => return error.OutOfMemory,
             error.FatalError => return error.FatalError,
         }) return;
@@ -1392,10 +1369,10 @@ fn invokeAssembler(d: *Driver, tc: *Toolchain, input_path: []const u8, output_pa
         .stdout = .inherit,
         .stderr = .inherit,
     }) catch |er| {
-        return d.fatal("unable to spawn linker: {s}", .{errorDescription(er)});
+        return d.fatal("unable to spawn linker: {t}", .{er});
     };
     const term = child.wait(d.comp.io) catch |er| {
-        return d.fatal("error waiting for linker: {s}", .{errorDescription(er)});
+        return d.fatal("error waiting for linker: {t}", .{er});
     };
     switch (term) {
         .exited => |code| if (code != 0) {
@@ -1466,14 +1443,14 @@ fn processSource(
 
         const file = if (dep_file_name) |path|
             comp.cwd.createFile(io, path, .{}) catch |er|
-                return d.fatal("unable to create dependency file '{s}': {s}", .{ path, errorDescription(er) })
+                return d.fatal("unable to create dependency file '{s}': {t}", .{ path, er })
         else
             std.Io.File.stdout();
         defer if (dep_file_name != null) file.close(io);
 
         var file_writer = file.writer(io, &writer_buf);
         dep_file.write(&file_writer.interface) catch
-            return d.fatal("unable to write dependency file: {s}", .{errorDescription(file_writer.err.?)});
+            return d.fatal("unable to write dependency file: {t}", .{file_writer.err.?});
     }
 
     if (d.only_preprocess) {
@@ -1486,14 +1463,14 @@ fn processSource(
 
         const file = if (d.output_name) |some|
             comp.cwd.createFile(io, some, .{}) catch |er|
-                return d.fatal("unable to create output file '{s}': {s}", .{ some, errorDescription(er) })
+                return d.fatal("unable to create output file '{s}': {t}", .{ some, er })
         else
             std.Io.File.stdout();
         defer if (d.output_name != null) file.close(io);
 
         var file_writer = file.writer(io, &writer_buf);
         pp.prettyPrintTokens(&file_writer.interface, dump_mode) catch
-            return d.fatal("unable to write result: {s}", .{errorDescription(file_writer.err.?)});
+            return d.fatal("unable to write result: {t}", .{file_writer.err.?});
 
         if (fast_exit) std.process.exit(0); // Not linking, no need for cleanup.
         return;
@@ -1534,8 +1511,8 @@ fn processSource(
 
     if (comp.target.ofmt != .elf or comp.target.cpu.arch != .x86_64) {
         return d.fatal(
-            "unsupported target {s}-{s}-{s}, currently only x86-64 elf is supported",
-            .{ @tagName(comp.target.cpu.arch), @tagName(comp.target.os.tag), @tagName(comp.target.abi) },
+            "unsupported target {t}-{t}-{t}, currently only x86-64 elf is supported",
+            .{ comp.target.cpu.arch, comp.target.os.tag, comp.target.abi },
         );
     }
 
@@ -1550,8 +1527,8 @@ fn processSource(
         const target = comp.target.toZigTarget();
         const assembly = asm_fn(target, &tree) catch |asm_err| switch (asm_err) {
             error.UnsupportedArchitecture => return d.fatal(
-                "assembly code generation is not supported for {s}",
-                .{@tagName(target.cpu.arch)},
+                "assembly code generation is not supported for {t}",
+                .{target.cpu.arch},
             ),
             else => |comp_err| return comp_err,
         };
@@ -1559,11 +1536,11 @@ fn processSource(
 
         if (d.only_preprocess_and_compile) {
             const out_file = comp.cwd.createFile(io, out_file_name, .{}) catch |er|
-                return d.fatal("unable to create output file '{s}': {s}", .{ out_file_name, errorDescription(er) });
+                return d.fatal("unable to create output file '{s}': {t}", .{ out_file_name, er });
             defer out_file.close(io);
 
             assembly.writeToFile(io, out_file) catch |er|
-                return d.fatal("unable to write to output file '{s}': {s}", .{ out_file_name, errorDescription(er) });
+                return d.fatal("unable to write to output file '{s}': {t}", .{ out_file_name, er });
             if (fast_exit) std.process.exit(0); // Not linking, no need for cleanup.
             return;
         }
@@ -1573,10 +1550,10 @@ fn processSource(
         var assembly_name_buf: [std.fs.max_name_bytes]u8 = undefined;
         const assembly_out_file_name = try d.getRandomFilename(&assembly_name_buf, ".s");
         const out_file = comp.cwd.createFile(io, assembly_out_file_name, .{}) catch |er|
-            return d.fatal("unable to create output file '{s}': {s}", .{ assembly_out_file_name, errorDescription(er) });
+            return d.fatal("unable to create output file '{s}': {t}", .{ assembly_out_file_name, er });
         defer out_file.close(io);
         assembly.writeToFile(io, out_file) catch |er|
-            return d.fatal("unable to write to output file '{s}': {s}", .{ assembly_out_file_name, errorDescription(er) });
+            return d.fatal("unable to write to output file '{s}': {t}", .{ assembly_out_file_name, er });
         try d.invokeAssembler(tc, assembly_out_file_name, out_file_name);
         if (d.only_compile) {
             if (fast_exit) std.process.exit(0); // Not linking, no need for cleanup.
@@ -1613,12 +1590,12 @@ fn processSource(
         defer obj.deinit();
 
         const out_file = d.comp.cwd.createFile(io, out_file_name, .{}) catch |er|
-            return d.fatal("unable to create output file '{s}': {s}", .{ out_file_name, errorDescription(er) });
+            return d.fatal("unable to create output file '{s}': {t}", .{ out_file_name, er });
         defer out_file.close(io);
 
         var file_writer = out_file.writer(io, &writer_buf);
         obj.finish(&file_writer.interface) catch
-            return d.fatal("could not output to object file '{s}': {s}", .{ out_file_name, errorDescription(file_writer.err.?) });
+            return d.fatal("could not output to object file '{s}': {t}", .{ out_file_name, file_writer.err.? });
     }
 
     if (d.only_compile or d.only_preprocess_and_compile) {
@@ -1661,7 +1638,7 @@ pub fn invokeLinker(d: *Driver, tc: *Toolchain, comptime fast_exit: bool) Compil
         var stdout_buf: [4096]u8 = undefined;
         var stdout = std.Io.File.stdout().writer(io, &stdout_buf);
         dumpLinkerArgs(&stdout.interface, argv.items) catch {
-            return d.fatal("unable to dump linker args: {s}", .{errorDescription(stdout.err.?)});
+            return d.fatal("unable to dump linker args: {t}", .{stdout.err.?});
         };
     }
     var child = std.process.spawn(io, .{
@@ -1671,11 +1648,11 @@ pub fn invokeLinker(d: *Driver, tc: *Toolchain, comptime fast_exit: bool) Compil
         .stdout = .inherit,
         .stderr = .inherit,
     }) catch |er| {
-        return d.fatal("unable to spawn linker: {s}", .{errorDescription(er)});
+        return d.fatal("unable to spawn linker: {t}", .{er});
     };
 
     const term = child.wait(io) catch |er| {
-        return d.fatal("error waiting for linker: {s}", .{errorDescription(er)});
+        return d.fatal("error waiting for linker: {t}", .{er});
     };
     switch (term) {
         .exited => |code| if (code != 0) {
