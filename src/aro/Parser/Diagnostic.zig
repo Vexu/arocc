@@ -766,6 +766,11 @@ pub const invalid_subscript: Diagnostic = .{
     .kind = .@"error",
 };
 
+pub const subscript_incomplete_ty: Diagnostic = .{
+    .fmt = "subscript of pointer to incomplete type {qt}",
+    .kind = .@"error",
+};
+
 pub const array_after: Diagnostic = .{
     .fmt = "array index {value} is past the end of the array",
     .opt = .@"array-bounds",

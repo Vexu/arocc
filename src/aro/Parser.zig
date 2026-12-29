@@ -10032,30 +10032,31 @@ fn suffixExpr(p: *Parser, lhs: Result) Error!?Result {
         .l_bracket => {
             const l_bracket = p.tok_i;
             p.tok_i += 1;
-            var index = try p.expect(expr);
+            const rhs = try p.expect(expr);
             try p.expectClosing(l_bracket, .r_bracket);
 
-            const array_before_conversion = lhs;
-            const index_before_conversion = index;
-            var ptr = lhs;
+            var converted_lhs = lhs;
+            var converted_rhs = rhs;
+            try converted_lhs.valueConversion(p);
+            try converted_rhs.valueConversion(p);
 
-            try ptr.valueConversion(p);
-            try index.valueConversion(p);
+            var ptr, var index, const array_before_conversion, const index_before_conversion =
+                if (!converted_lhs.qt.is(p.comp, .pointer) and converted_rhs.qt.is(p.comp, .pointer))
+                    .{ converted_rhs, converted_lhs, rhs, lhs }
+                else
+                    .{ converted_lhs, converted_rhs, lhs, rhs };
+
             if (ptr.qt.get(p.comp, .pointer)) |pointer_ty| {
                 ptr.qt = pointer_ty.child;
-                if (index.qt.isRealInt(p.comp)) {
+                if (!index.qt.isRealInt(p.comp)) {
+                    try p.err(l_bracket, .invalid_index, .{});
+                } else if (ptr.qt.hasIncompleteSize(p.comp) and !ptr.qt.is(p.comp, .void)) {
+                    try p.err(l_bracket, .subscript_incomplete_ty, .{ptr.qt});
+                    ptr.qt = .invalid;
+                } else {
+                    if (ptr.qt.is(p.comp, .void)) try p.err(l_bracket, .gnu_pointer_arith, .{});
                     try p.checkArrayBounds(index_before_conversion, array_before_conversion, l_bracket);
-                } else {
-                    try p.err(l_bracket, .invalid_index, .{});
                 }
-            } else if (index.qt.get(p.comp, .pointer)) |pointer_ty| {
-                index.qt = pointer_ty.child;
-                if (ptr.qt.isRealInt(p.comp)) {
-                    try p.checkArrayBounds(array_before_conversion, index_before_conversion, l_bracket);
-                } else {
-                    try p.err(l_bracket, .invalid_index, .{});
-                }
-                std.mem.swap(Result, &ptr, &index);
             } else if (ptr.qt.get(p.comp, .vector)) |vector_ty| {
                 ptr = array_before_conversion;
                 ptr.qt = vector_ty.elem;
