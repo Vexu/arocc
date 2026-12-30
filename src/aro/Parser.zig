@@ -7158,6 +7158,42 @@ pub const Result = struct {
         }
     }
 
+    fn incDec(operand: *Result, p: *Parser, tag: std.meta.Tag(Node), tok: TokenIndex) Error!void {
+        if (try operand.checkInvalidUn(p, tag, tok)) return;
+
+        const scalar_kind = operand.qt.scalarKind(p.comp);
+        if (scalar_kind == .none)
+            try p.err(tok, .invalid_argument_un, .{operand.qt});
+        if (!scalar_kind.isReal())
+            try p.err(tok, .complex_prefix_postfix_op, .{operand.qt});
+
+        if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
+            try p.err(tok, .not_assignable, .{});
+            return error.ParsingFailed;
+        }
+        if (operand.qt.nonAtomic(p.comp).get(p.comp, .pointer)) |pointer| {
+            try p.checkPtrArithmeticAllowed(pointer, tok, operand.node);
+            if (try p.checkPtrArithmeticType(pointer, tok) == .invalid) {
+                operand.qt = .invalid;
+                operand.val = .{};
+                return operand.un(p, tag, tok);
+            }
+        }
+
+        if (tag == .pre_inc_expr or tag == .pre_dec_expr) {
+            if (operand.val.is(.int, p.comp)) {
+                const overflow = if (tag == .pre_inc_expr)
+                    try operand.val.add(operand.val, .one, operand.qt, p.comp)
+                else
+                    try operand.val.decrement(operand.val, operand.qt, p.comp);
+                if (overflow) try p.err(tok, .overflow, .{operand});
+            } else {
+                operand.val = .{};
+            }
+        }
+        try operand.un(p, tag, tok);
+    }
+
     fn checkInvalidUn(
         operand: *Result,
         p: *Parser,
@@ -7854,10 +7890,7 @@ pub const Result = struct {
         const pointer = ptr.qt.get(p.comp, .pointer) orelse return false;
         if (other.qt.isInt(p.comp)) try p.checkPtrArithmeticAllowed(pointer, tok, ptr.node);
 
-        if (pointer.child.is(p.comp, .void)) {
-            try p.err(tok, .gnu_pointer_arith, .{});
-        } else if (pointer.child.hasIncompleteSize(p.comp)) {
-            try p.err(tok, .ptr_arithmetic_incomplete, .{pointer.child});
+        if (try p.checkPtrArithmeticType(pointer, tok) == .invalid) {
             a.val = .{};
             b.val = .{};
             a.qt = .invalid;
@@ -9584,70 +9617,10 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             try operand.un(p, .negate_expr, tok);
             return operand;
         },
-        .plus_plus => {
+        .plus_plus, .minus_minus => |op| {
             p.tok_i += 1;
-
             var operand = try p.expectResult(try p.unExpr(eval));
-            if (try operand.checkInvalidUn(p, .pre_inc_expr, tok)) return operand;
-
-            const scalar_kind = operand.qt.scalarKind(p.comp);
-            if (scalar_kind == .void_pointer)
-                try p.err(tok, .gnu_pointer_arith, .{});
-            if (scalar_kind == .none)
-                try p.err(tok, .invalid_argument_un, .{operand.qt});
-            if (!scalar_kind.isReal())
-                try p.err(p.tok_i, .complex_prefix_postfix_op, .{operand.qt});
-
-            if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
-                try p.err(tok, .not_assignable, .{});
-                return error.ParsingFailed;
-            }
-            const value_qt = operand.qt.nonAtomic(p.comp);
-            if (value_qt.get(p.comp, .pointer)) |pointer| {
-                try p.checkPtrArithmeticAllowed(pointer, p.tok_i, operand.node);
-            }
-
-            if (operand.val.is(.int, p.comp) or operand.val.is(.int, p.comp)) {
-                if (try operand.val.add(operand.val, .one, operand.qt, p.comp))
-                    try p.err(tok, .overflow, .{operand});
-            } else {
-                operand.val = .{};
-            }
-
-            try operand.un(p, .pre_inc_expr, tok);
-            return operand;
-        },
-        .minus_minus => {
-            p.tok_i += 1;
-
-            var operand = try p.expectResult(try p.unExpr(eval));
-            if (try operand.checkInvalidUn(p, .pre_dec_expr, tok)) return operand;
-
-            const scalar_kind = operand.qt.scalarKind(p.comp);
-            if (scalar_kind == .void_pointer)
-                try p.err(tok, .gnu_pointer_arith, .{});
-            if (scalar_kind == .none)
-                try p.err(tok, .invalid_argument_un, .{operand.qt});
-            if (!scalar_kind.isReal())
-                try p.err(p.tok_i, .complex_prefix_postfix_op, .{operand.qt});
-
-            if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
-                try p.err(tok, .not_assignable, .{});
-                return error.ParsingFailed;
-            }
-            const value_qt = operand.qt.nonAtomic(p.comp);
-            if (value_qt.get(p.comp, .pointer)) |pointer| {
-                try p.checkPtrArithmeticAllowed(pointer, p.tok_i, operand.node);
-            }
-
-            if (operand.val.is(.int, p.comp) or operand.val.is(.int, p.comp)) {
-                if (try operand.val.decrement(operand.val, operand.qt, p.comp))
-                    try p.err(tok, .overflow, .{operand});
-            } else {
-                operand.val = .{};
-            }
-
-            try operand.un(p, .pre_dec_expr, tok);
+            try operand.incDec(p, if (op == .plus_plus) .pre_inc_expr else .pre_dec_expr, tok);
             return operand;
         },
         .tilde => {
@@ -9981,56 +9954,10 @@ fn compoundLiteral(p: *Parser, l_paren: TokenIndex, decl_spec: DeclSpec) Error!R
 fn suffixExpr(p: *Parser, lhs: Result) Error!?Result {
     switch (p.tok_ids[p.tok_i]) {
         .l_paren => return try p.callExpr(lhs),
-        .plus_plus => {
+        .plus_plus, .minus_minus => |op| {
             defer p.tok_i += 1;
-
             var operand = lhs;
-            if (try operand.checkInvalidUn(p, .real_expr, p.tok_i)) return operand;
-
-            const scalar_kind = operand.qt.scalarKind(p.comp);
-            if (scalar_kind == .void_pointer)
-                try p.err(p.tok_i, .gnu_pointer_arith, .{});
-            if (scalar_kind == .none)
-                try p.err(p.tok_i, .invalid_argument_un, .{operand.qt});
-            if (!scalar_kind.isReal())
-                try p.err(p.tok_i, .complex_prefix_postfix_op, .{operand.qt});
-
-            if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
-                try p.err(p.tok_i, .not_assignable, .{});
-                return error.ParsingFailed;
-            }
-            const value_qt = operand.qt.nonAtomic(p.comp);
-            if (value_qt.get(p.comp, .pointer)) |pointer| {
-                try p.checkPtrArithmeticAllowed(pointer, p.tok_i, operand.node);
-            }
-
-            try operand.un(p, .post_inc_expr, p.tok_i);
-            return operand;
-        },
-        .minus_minus => {
-            defer p.tok_i += 1;
-
-            var operand = lhs;
-            if (try operand.checkInvalidUn(p, .real_expr, p.tok_i)) return operand;
-
-            const scalar_kind = operand.qt.scalarKind(p.comp);
-            if (scalar_kind == .void_pointer)
-                try p.err(p.tok_i, .gnu_pointer_arith, .{});
-            if (scalar_kind == .none)
-                try p.err(p.tok_i, .invalid_argument_un, .{operand.qt});
-            if (!scalar_kind.isReal())
-                try p.err(p.tok_i, .complex_prefix_postfix_op, .{operand.qt});
-
-            if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
-                try p.err(p.tok_i, .not_assignable, .{});
-                return error.ParsingFailed;
-            }
-            const value_qt = operand.qt.nonAtomic(p.comp);
-            if (value_qt.get(p.comp, .pointer)) |pointer| {
-                try p.checkPtrArithmeticAllowed(pointer, p.tok_i, operand.node);
-            }
-
-            try operand.un(p, .post_dec_expr, p.tok_i);
+            try operand.incDec(p, if (op == .plus_plus) .post_inc_expr else .post_dec_expr, p.tok_i);
             return operand;
         },
         .l_bracket => {
@@ -10694,6 +10621,16 @@ fn boundsSafetyCheckArrayAccess(p: *Parser, lhs: Result, rhs: Result, l_bracket:
             }
         },
     }
+}
+
+fn checkPtrArithmeticType(p: *Parser, pointer: Type.Pointer, tok: TokenIndex) !enum { valid, invalid } {
+    if (pointer.child.is(p.comp, .void)) {
+        try p.err(tok, .gnu_pointer_arith, .{});
+    } else if (pointer.child.hasIncompleteSize(p.comp)) {
+        try p.err(tok, .ptr_arithmetic_incomplete, .{pointer.child});
+        return .invalid;
+    }
+    return .valid;
 }
 
 fn checkPtrArithmeticAllowed(p: *Parser, pointer: Type.Pointer, tok: TokenIndex, node: Tree.Node.Index) !void {
