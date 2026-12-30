@@ -7407,10 +7407,7 @@ pub const Result = struct {
             .add => {
                 // if both aren't arithmetic one should be pointer and the other an integer
                 if (a_sk.isPointer() == b_sk.isPointer() or a_sk.isInt() == b_sk.isInt()) return a.invalidBinTy(tok, b, p, original_qts);
-                try p.boundsSafetyCheckPointerArithmetic(a.qt, b.qt, tok, a.node);
-
-                if (a_sk == .void_pointer or b_sk == .void_pointer)
-                    try p.err(tok, .gnu_pointer_arith, .{});
+                if (try a.checkInvalidPtrArithmetic(tok, b, p)) return;
 
                 if (a_sk == .nullptr_t) try a.nullToPointer(p, .void_pointer);
                 if (b_sk == .nullptr_t) try b.nullToPointer(p, .void_pointer);
@@ -7425,10 +7422,7 @@ pub const Result = struct {
             .sub => {
                 // if both aren't arithmetic then either both should be pointers or just the left one.
                 if (!a_sk.isPointer() or !(b_sk.isPointer() or b_sk.isInt())) return a.invalidBinTy(tok, b, p, original_qts);
-                try p.boundsSafetyCheckPointerArithmetic(a.qt, b.qt, tok, a.node);
-
-                if (a_sk == .void_pointer)
-                    try p.err(tok, .gnu_pointer_arith, .{});
+                if (try a.checkInvalidPtrArithmetic(tok, b, p)) return;
 
                 if (a_sk == .nullptr_t) try a.nullToPointer(p, .void_pointer);
                 if (b_sk == .nullptr_t) try b.nullToPointer(p, .void_pointer);
@@ -7853,6 +7847,23 @@ pub const Result = struct {
         }
         try a.castToInt(p, target_qt, tok);
         try b.castToInt(p, target_qt, tok);
+    }
+
+    fn checkInvalidPtrArithmetic(a: *Result, tok: TokenIndex, b: *Result, p: *Parser) Error!bool {
+        const ptr, const other = if (a.qt.isInt(p.comp)) .{ b, a } else .{ a, b };
+        const pointer = ptr.qt.get(p.comp, .pointer) orelse return false;
+        if (other.qt.isInt(p.comp)) try p.checkPtrArithmeticAllowed(pointer, tok, ptr.node);
+
+        if (pointer.child.is(p.comp, .void)) {
+            try p.err(tok, .gnu_pointer_arith, .{});
+        } else if (pointer.child.hasIncompleteSize(p.comp)) {
+            try p.err(tok, .ptr_arithmetic_incomplete, .{pointer.child});
+            a.val = .{};
+            b.val = .{};
+            a.qt = .invalid;
+            return true;
+        }
+        return false;
     }
 
     fn invalidBinTy(a: *Result, tok: TokenIndex, b: *Result, p: *Parser, original_qts: [2]QualType) Error!void {
@@ -8859,13 +8870,6 @@ fn binaryExpr(p: *Parser, min_prec: Token.Precedence, eval: bool) Error!?Result 
                                 try p.err(operator, .overflow, .{lhs});
                             }
                         }
-                    }
-                }
-                if (!lhs.qt.isInvalid()) {
-                    const lhs_sk = original_lhs_qt.scalarKind(p.comp);
-                    if (lhs_sk == .pointer and original_lhs_qt.childType(p.comp).hasIncompleteSize(p.comp)) {
-                        try p.err(operator, .ptr_arithmetic_incomplete, .{original_lhs_qt.childType(p.comp)});
-                        lhs.qt = .invalid;
                     }
                 }
                 try lhs.bin(p, tag, rhs, operator);
@@ -10690,19 +10694,6 @@ fn boundsSafetyCheckArrayAccess(p: *Parser, lhs: Result, rhs: Result, l_bracket:
             }
         },
     }
-}
-
-fn boundsSafetyCheckPointerArithmetic(p: *Parser, lhs: QualType, rhs: QualType, tok: TokenIndex, node: Tree.Node.Index) !void {
-    if (!p.comp.hasClangStyleBoundsSafety()) return;
-
-    const pointer = if (rhs.isInt(p.comp))
-        lhs.get(p.comp, .pointer) orelse return
-    else if (lhs.isInt(p.comp))
-        rhs.get(p.comp, .pointer) orelse return
-    else
-        return;
-
-    try p.checkPtrArithmeticAllowed(pointer, tok, node);
 }
 
 fn checkPtrArithmeticAllowed(p: *Parser, pointer: Type.Pointer, tok: TokenIndex, node: Tree.Node.Index) !void {

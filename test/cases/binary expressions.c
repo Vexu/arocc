@@ -111,6 +111,14 @@ void qualified_binary_operands(void) {
     c |= b;
 }
 
+void incomplete_pointer_arithmetic(struct Foo *p) {
+    1 + p;
+    p + 1;
+    p - 1;
+    p += 1;
+    p -= 1;
+}
+
 /** manifest:
 syntax
 args = -Wno-unused
@@ -151,4 +159,9 @@ binary expressions.c:108:7: error: invalid operands to binary expression ('const
 binary expressions.c:109:7: error: invalid operands to binary expression ('const volatile _Atomic(long)' and 'const volatile float')
 binary expressions.c:110:13: error: invalid operands to binary expression ('long' and 'const volatile float')
 binary expressions.c:111:7: error: invalid operands to binary expression ('volatile _Atomic(long)' and 'const volatile float')
+binary expressions.c:115:7: error: arithmetic on a pointer to an incomplete type 'struct Foo'
+binary expressions.c:116:7: error: arithmetic on a pointer to an incomplete type 'struct Foo'
+binary expressions.c:117:7: error: arithmetic on a pointer to an incomplete type 'struct Foo'
+binary expressions.c:118:7: error: arithmetic on a pointer to an incomplete type 'struct Foo'
+binary expressions.c:119:7: error: arithmetic on a pointer to an incomplete type 'struct Foo'
 */
