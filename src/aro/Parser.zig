@@ -9368,7 +9368,7 @@ fn offsetofMemberDesignator(
 
     var total_offset: i64 = @intCast(initial_offset);
     var runtime_offset = false;
-    while (true) switch (p.tok_ids[p.tok_i]) {
+    while (!lhs.qt.isInvalid()) switch (p.tok_ids[p.tok_i]) {
         .period => {
             const access_tok = p.tok_i;
             p.tok_i += 1;
@@ -9424,7 +9424,7 @@ fn offsetofMemberDesignator(
             lhs = ptr;
         },
         else => break,
-    };
+    } else return error.ParsingFailed;
     return .{
         .qt = base_qt,
         .val = if (runtime_offset)

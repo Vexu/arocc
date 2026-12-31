@@ -37,6 +37,12 @@ _Static_assert(__builtin_offsetof(struct Anon, x) == __builtin_offsetof(struct A
 _Static_assert(__builtin_offsetof(struct Anon, s2) > __builtin_offsetof(struct Anon, s.s3), "");
 _Static_assert(__builtin_offsetof(struct Anon, s.s4) > __builtin_offsetof(struct Anon, s1), "");
 
+struct Invalid {
+    unknown s;
+};
+int member_offset = __builtin_offsetof(struct Invalid, s.s);
+int array_offset = __builtin_offsetof(struct Invalid, s[0]);
+
 /** manifest:
 syntax
 
@@ -45,4 +51,5 @@ offsetof.c:3:28: error: offsetof of incomplete type 'struct A'
 offsetof.c:7:38: error: no member named 'b' in 'struct A'
 offsetof.c:8:39: error: offsetof requires array type, 'int *' invalid
 offsetof.c:21:20: error: static assertion expression is not an integral constant expression
+offsetof.c:41:5: error: unknown type name 'unknown'
 */
