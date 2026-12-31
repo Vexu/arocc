@@ -358,7 +358,7 @@ fn validateExtendedIdentifier(p: *Parser) !bool {
             canonical_class != .not_reordered)
         {
             normalized = false;
-            try p.err(p.tok_i, .identifier_not_normalized, .{slice});
+            try p.err(p.tok_i, .identifier_not_normalized, .{Normalized.init(slice)});
             continue;
         }
         if (char_info.isNormalized(codepoint) != .yes) {
