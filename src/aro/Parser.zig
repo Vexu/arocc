@@ -2757,7 +2757,7 @@ fn typeSpec(p: *Parser, builder: *TypeStore.Builder) Error!bool {
                         .qt = inner_qt,
                     }});
                 } else {
-                    const res = try p.integerConstExpr(.no_const_decl_folding);
+                    const res = try p.integerConstExprAllowUnavailable(.no_const_decl_folding);
                     try p.wip_attrs.addKeyword(p, align_tok, &.{res});
                 }
                 try p.expectClosing(l_paren, .r_paren);
@@ -2806,7 +2806,7 @@ fn typeSpec(p: *Parser, builder: *TypeStore.Builder) Error!bool {
                 const bit_int_tok = p.tok_i;
                 p.tok_i += 1;
                 const l_paren = try p.expectToken(.l_paren);
-                const res = try p.integerConstExpr(.gnu_folding_extension);
+                const res = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
                 try p.expectClosing(l_paren, .r_paren);
 
                 var bits: u64 = undefined;
@@ -3178,7 +3178,7 @@ fn recordDecl(p: *Parser) Error!bool {
 
         if (p.eatToken(.colon)) |_| bits: {
             const bits_tok = p.tok_i;
-            const res = try p.integerConstExpr(.gnu_folding_extension);
+            const res = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
             if (!qt.isInvalid() and !qt.isRealInt(p.comp)) {
                 try p.err(first_tok, .non_int_bitfield, .{qt});
                 break :bits;
@@ -3840,7 +3840,7 @@ fn enumerator(p: *Parser, e: *Enumerator) Error!?EnumFieldAndNode {
 
     const prev_total = p.diagnostics.total;
     const field_init = if (p.eatToken(.equal)) |_| blk: {
-        var specified = try p.integerConstExpr(.gnu_folding_extension);
+        var specified = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
         if (specified.val.opt_ref == .none) {
             try p.err(name_tok + 2, .enum_val_unavailable, .{});
             try e.incr(p, name_tok);
@@ -4761,7 +4761,6 @@ fn designation(p: *Parser, il: *InitList, init_qt: QualType, index_list: *IndexL
     var cur_il = il;
     while (true) {
         if (p.eatToken(.l_bracket)) |l_bracket| {
-            const expr_tok = p.tok_i;
             const index_res = try p.integerConstExpr(.gnu_folding_extension);
             try p.expectClosing(l_bracket, .r_bracket);
             if (cur_qt.isInvalid()) continue;
@@ -4770,10 +4769,7 @@ fn designation(p: *Parser, il: *InitList, init_qt: QualType, index_list: *IndexL
                 return error.ParsingFailed;
             };
 
-            if (index_res.val.opt_ref == .none) {
-                try p.err(expr_tok, .expected_integer_constant_expr, .{});
-                return error.ParsingFailed;
-            } else if (index_res.val.compare(.lt, .zero, p.comp)) {
+            if (index_res.val.compare(.lt, .zero, p.comp)) {
                 try p.err(l_bracket + 1, .negative_array_designator, .{index_res});
                 return error.ParsingFailed;
             }
@@ -6155,12 +6151,12 @@ fn labeledStmt(p: *Parser) Error!?Node.Index {
 
         return labeled_stmt;
     } else if (p.eatToken(.keyword_case)) |case| {
-        var first_item = try p.integerConstExpr(.gnu_folding_extension);
+        var first_item = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
         const ellipsis = p.tok_i;
         var second_item = if (p.eatToken(.ellipsis) != null) blk: {
             const c2y = p.comp.langopts.standard.atLeast(.c2y);
             try p.err(ellipsis, if (c2y) .pre_c2y_switch_range else .c2y_switch_range, .{});
-            break :blk try p.integerConstExpr(.gnu_folding_extension);
+            break :blk try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
         } else null;
         _ = try p.expectToken(.colon);
 
@@ -8466,6 +8462,19 @@ fn assignExpr(p: *Parser) Error!?Result {
 /// integerConstExpr : constExpr
 fn integerConstExpr(p: *Parser, decl_folding: ConstDeclFoldingMode) Error!Result {
     const start = p.tok_i;
+    const res = try p.integerConstExprAllowUnavailable(decl_folding);
+    if (res.qt.isInvalid()) return error.ParsingFailed;
+    if (res.val.opt_ref == .none) {
+        try p.err(start, .expected_integer_constant_expr, .{});
+        return error.ParsingFailed;
+    }
+    return res;
+}
+
+/// May return a Result with an invalid qt or unavailable value; use this if you expect an integer constant but want
+/// to handle invalid or unavailable diagnostics at the callsite.
+fn integerConstExprAllowUnavailable(p: *Parser, decl_folding: ConstDeclFoldingMode) Error!Result {
+    const start = p.tok_i;
     const res = try p.constExpr(decl_folding);
     if (!res.qt.isInvalid() and !res.qt.isRealInt(p.comp)) {
         try p.err(start, .expected_integer_constant_expr, .{});
@@ -8995,9 +9004,12 @@ fn shufflevector(p: *Parser, builtin_tok: TokenIndex) Error!Result {
     defer p.list_buf.items.len = list_buf_top;
     while (p.eatToken(.comma)) |_| {
         const index_tok = p.tok_i;
-        const index = try p.integerConstExpr(.gnu_folding_extension);
+        const index = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
         try p.list_buf.append(gpa, index.node);
-        if (index.val.compare(.lt, negative_one, p.comp)) {
+        if (index.qt.isInvalid()) continue;
+        if (index.val.opt_ref == .none) {
+            try p.err(index_tok, .expected_integer_constant_expr, .{});
+        } else if (index.val.compare(.lt, negative_one, p.comp)) {
             try p.err(index_tok, .shufflevector_negative_index, .{});
         } else if (max_index != null and index.val.compare(.gte, max_index.?, p.comp)) {
             try p.err(index_tok, .shufflevector_index_too_big, .{});
@@ -9174,7 +9186,7 @@ fn typesCompatible(p: *Parser, builtin_tok: TokenIndex) Error!Result {
 fn builtinChooseExpr(p: *Parser) Error!Result {
     const l_paren = try p.expectToken(.l_paren);
     const cond_tok = p.tok_i;
-    var cond = try p.integerConstExpr(.no_const_decl_folding);
+    var cond = try p.integerConstExprAllowUnavailable(.no_const_decl_folding);
     if (cond.val.opt_ref == .none) {
         try p.err(cond_tok, .builtin_choose_cond, .{});
         return error.ParsingFailed;
