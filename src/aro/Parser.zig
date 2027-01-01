@@ -358,7 +358,7 @@ fn validateExtendedIdentifier(p: *Parser) !bool {
             canonical_class != .not_reordered)
         {
             normalized = false;
-            try p.err(p.tok_i, .identifier_not_normalized, .{slice});
+            try p.err(p.tok_i, .identifier_not_normalized, .{Normalized.init(slice)});
             continue;
         }
         if (char_info.isNormalized(codepoint) != .yes) {
@@ -2757,7 +2757,7 @@ fn typeSpec(p: *Parser, builder: *TypeStore.Builder) Error!bool {
                         .qt = inner_qt,
                     }});
                 } else {
-                    const res = try p.integerConstExpr(.no_const_decl_folding);
+                    const res = try p.integerConstExprAllowUnavailable(.no_const_decl_folding);
                     try p.wip_attrs.addKeyword(p, align_tok, &.{res});
                 }
                 try p.expectClosing(l_paren, .r_paren);
@@ -2806,7 +2806,7 @@ fn typeSpec(p: *Parser, builder: *TypeStore.Builder) Error!bool {
                 const bit_int_tok = p.tok_i;
                 p.tok_i += 1;
                 const l_paren = try p.expectToken(.l_paren);
-                const res = try p.integerConstExpr(.gnu_folding_extension);
+                const res = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
                 try p.expectClosing(l_paren, .r_paren);
 
                 var bits: u64 = undefined;
@@ -3178,7 +3178,7 @@ fn recordDecl(p: *Parser) Error!bool {
 
         if (p.eatToken(.colon)) |_| bits: {
             const bits_tok = p.tok_i;
-            const res = try p.integerConstExpr(.gnu_folding_extension);
+            const res = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
             if (!qt.isInvalid() and !qt.isRealInt(p.comp)) {
                 try p.err(first_tok, .non_int_bitfield, .{qt});
                 break :bits;
@@ -3840,7 +3840,7 @@ fn enumerator(p: *Parser, e: *Enumerator) Error!?EnumFieldAndNode {
 
     const prev_total = p.diagnostics.total;
     const field_init = if (p.eatToken(.equal)) |_| blk: {
-        var specified = try p.integerConstExpr(.gnu_folding_extension);
+        var specified = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
         if (specified.val.opt_ref == .none) {
             try p.err(name_tok + 2, .enum_val_unavailable, .{});
             try e.incr(p, name_tok);
@@ -4761,7 +4761,6 @@ fn designation(p: *Parser, il: *InitList, init_qt: QualType, index_list: *IndexL
     var cur_il = il;
     while (true) {
         if (p.eatToken(.l_bracket)) |l_bracket| {
-            const expr_tok = p.tok_i;
             const index_res = try p.integerConstExpr(.gnu_folding_extension);
             try p.expectClosing(l_bracket, .r_bracket);
             if (cur_qt.isInvalid()) continue;
@@ -4770,10 +4769,7 @@ fn designation(p: *Parser, il: *InitList, init_qt: QualType, index_list: *IndexL
                 return error.ParsingFailed;
             };
 
-            if (index_res.val.opt_ref == .none) {
-                try p.err(expr_tok, .expected_integer_constant_expr, .{});
-                return error.ParsingFailed;
-            } else if (index_res.val.compare(.lt, .zero, p.comp)) {
+            if (index_res.val.compare(.lt, .zero, p.comp)) {
                 try p.err(l_bracket + 1, .negative_array_designator, .{index_res});
                 return error.ParsingFailed;
             }
@@ -6155,12 +6151,12 @@ fn labeledStmt(p: *Parser) Error!?Node.Index {
 
         return labeled_stmt;
     } else if (p.eatToken(.keyword_case)) |case| {
-        var first_item = try p.integerConstExpr(.gnu_folding_extension);
+        var first_item = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
         const ellipsis = p.tok_i;
         var second_item = if (p.eatToken(.ellipsis) != null) blk: {
             const c2y = p.comp.langopts.standard.atLeast(.c2y);
             try p.err(ellipsis, if (c2y) .pre_c2y_switch_range else .c2y_switch_range, .{});
-            break :blk try p.integerConstExpr(.gnu_folding_extension);
+            break :blk try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
         } else null;
         _ = try p.expectToken(.colon);
 
@@ -7158,6 +7154,42 @@ pub const Result = struct {
         }
     }
 
+    fn incDec(operand: *Result, p: *Parser, tag: std.meta.Tag(Node), tok: TokenIndex) Error!void {
+        if (try operand.checkInvalidUn(p, tag, tok)) return;
+
+        const scalar_kind = operand.qt.scalarKind(p.comp);
+        if (scalar_kind == .none)
+            try p.err(tok, .invalid_argument_un, .{operand.qt});
+        if (!scalar_kind.isReal())
+            try p.err(tok, .complex_prefix_postfix_op, .{operand.qt});
+
+        if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
+            try p.err(tok, .not_assignable, .{});
+            return error.ParsingFailed;
+        }
+        if (operand.qt.nonAtomic(p.comp).get(p.comp, .pointer)) |pointer| {
+            try p.checkPtrArithmeticAllowed(pointer, tok, operand.node);
+            if (try p.checkPtrArithmeticType(pointer, tok) == .invalid) {
+                operand.qt = .invalid;
+                operand.val = .{};
+                return operand.un(p, tag, tok);
+            }
+        }
+
+        if (tag == .pre_inc_expr or tag == .pre_dec_expr) {
+            if (operand.val.is(.int, p.comp)) {
+                const overflow = if (tag == .pre_inc_expr)
+                    try operand.val.add(operand.val, .one, operand.qt, p.comp)
+                else
+                    try operand.val.decrement(operand.val, operand.qt, p.comp);
+                if (overflow) try p.err(tok, .overflow, .{operand});
+            } else {
+                operand.val = .{};
+            }
+        }
+        try operand.un(p, tag, tok);
+    }
+
     fn checkInvalidUn(
         operand: *Result,
         p: *Parser,
@@ -7407,10 +7439,7 @@ pub const Result = struct {
             .add => {
                 // if both aren't arithmetic one should be pointer and the other an integer
                 if (a_sk.isPointer() == b_sk.isPointer() or a_sk.isInt() == b_sk.isInt()) return a.invalidBinTy(tok, b, p, original_qts);
-                try p.boundsSafetyCheckPointerArithmetic(a.qt, b.qt, tok, a.node);
-
-                if (a_sk == .void_pointer or b_sk == .void_pointer)
-                    try p.err(tok, .gnu_pointer_arith, .{});
+                if (try a.checkInvalidPtrArithmetic(tok, b, p)) return;
 
                 if (a_sk == .nullptr_t) try a.nullToPointer(p, .void_pointer);
                 if (b_sk == .nullptr_t) try b.nullToPointer(p, .void_pointer);
@@ -7425,10 +7454,7 @@ pub const Result = struct {
             .sub => {
                 // if both aren't arithmetic then either both should be pointers or just the left one.
                 if (!a_sk.isPointer() or !(b_sk.isPointer() or b_sk.isInt())) return a.invalidBinTy(tok, b, p, original_qts);
-                try p.boundsSafetyCheckPointerArithmetic(a.qt, b.qt, tok, a.node);
-
-                if (a_sk == .void_pointer)
-                    try p.err(tok, .gnu_pointer_arith, .{});
+                if (try a.checkInvalidPtrArithmetic(tok, b, p)) return;
 
                 if (a_sk == .nullptr_t) try a.nullToPointer(p, .void_pointer);
                 if (b_sk == .nullptr_t) try b.nullToPointer(p, .void_pointer);
@@ -7853,6 +7879,20 @@ pub const Result = struct {
         }
         try a.castToInt(p, target_qt, tok);
         try b.castToInt(p, target_qt, tok);
+    }
+
+    fn checkInvalidPtrArithmetic(a: *Result, tok: TokenIndex, b: *Result, p: *Parser) Error!bool {
+        const ptr, const other = if (a.qt.isInt(p.comp)) .{ b, a } else .{ a, b };
+        const pointer = ptr.qt.get(p.comp, .pointer) orelse return false;
+        if (other.qt.isInt(p.comp)) try p.checkPtrArithmeticAllowed(pointer, tok, ptr.node);
+
+        if (try p.checkPtrArithmeticType(pointer, tok) == .invalid) {
+            a.val = .{};
+            b.val = .{};
+            a.qt = .invalid;
+            return true;
+        }
+        return false;
     }
 
     fn invalidBinTy(a: *Result, tok: TokenIndex, b: *Result, p: *Parser, original_qts: [2]QualType) Error!void {
@@ -8422,6 +8462,19 @@ fn assignExpr(p: *Parser) Error!?Result {
 /// integerConstExpr : constExpr
 fn integerConstExpr(p: *Parser, decl_folding: ConstDeclFoldingMode) Error!Result {
     const start = p.tok_i;
+    const res = try p.integerConstExprAllowUnavailable(decl_folding);
+    if (res.qt.isInvalid()) return error.ParsingFailed;
+    if (res.val.opt_ref == .none) {
+        try p.err(start, .expected_integer_constant_expr, .{});
+        return error.ParsingFailed;
+    }
+    return res;
+}
+
+/// May return a Result with an invalid qt or unavailable value; use this if you expect an integer constant but want
+/// to handle invalid or unavailable diagnostics at the callsite.
+fn integerConstExprAllowUnavailable(p: *Parser, decl_folding: ConstDeclFoldingMode) Error!Result {
+    const start = p.tok_i;
     const res = try p.constExpr(decl_folding);
     if (!res.qt.isInvalid() and !res.qt.isRealInt(p.comp)) {
         try p.err(start, .expected_integer_constant_expr, .{});
@@ -8861,13 +8914,6 @@ fn binaryExpr(p: *Parser, min_prec: Token.Precedence, eval: bool) Error!?Result 
                         }
                     }
                 }
-                if (!lhs.qt.isInvalid()) {
-                    const lhs_sk = original_lhs_qt.scalarKind(p.comp);
-                    if (lhs_sk == .pointer and original_lhs_qt.childType(p.comp).hasIncompleteSize(p.comp)) {
-                        try p.err(operator, .ptr_arithmetic_incomplete, .{original_lhs_qt.childType(p.comp)});
-                        lhs.qt = .invalid;
-                    }
-                }
                 try lhs.bin(p, tag, rhs, operator);
             },
             .multiplicative => {
@@ -8958,9 +9004,12 @@ fn shufflevector(p: *Parser, builtin_tok: TokenIndex) Error!Result {
     defer p.list_buf.items.len = list_buf_top;
     while (p.eatToken(.comma)) |_| {
         const index_tok = p.tok_i;
-        const index = try p.integerConstExpr(.gnu_folding_extension);
+        const index = try p.integerConstExprAllowUnavailable(.gnu_folding_extension);
         try p.list_buf.append(gpa, index.node);
-        if (index.val.compare(.lt, negative_one, p.comp)) {
+        if (index.qt.isInvalid()) continue;
+        if (index.val.opt_ref == .none) {
+            try p.err(index_tok, .expected_integer_constant_expr, .{});
+        } else if (index.val.compare(.lt, negative_one, p.comp)) {
             try p.err(index_tok, .shufflevector_negative_index, .{});
         } else if (max_index != null and index.val.compare(.gte, max_index.?, p.comp)) {
             try p.err(index_tok, .shufflevector_index_too_big, .{});
@@ -9137,7 +9186,7 @@ fn typesCompatible(p: *Parser, builtin_tok: TokenIndex) Error!Result {
 fn builtinChooseExpr(p: *Parser) Error!Result {
     const l_paren = try p.expectToken(.l_paren);
     const cond_tok = p.tok_i;
-    var cond = try p.integerConstExpr(.no_const_decl_folding);
+    var cond = try p.integerConstExprAllowUnavailable(.no_const_decl_folding);
     if (cond.val.opt_ref == .none) {
         try p.err(cond_tok, .builtin_choose_cond, .{});
         return error.ParsingFailed;
@@ -9182,6 +9231,7 @@ fn builtinVaArg(p: *Parser, builtin_tok: TokenIndex) Error!Result {
     const ty = try p.expectTypeName(.r_paren);
     try p.expectClosing(l_paren, .r_paren);
 
+    if (va_list.qt.isInvalid()) return error.ParsingFailed;
     if (!va_list.qt.eql(p.comp.type_store.va_list, p.comp)) {
         try p.err(va_list_tok, .incompatible_va_arg, .{va_list.qt});
         return error.ParsingFailed;
@@ -9330,7 +9380,7 @@ fn offsetofMemberDesignator(
 
     var total_offset: i64 = @intCast(initial_offset);
     var runtime_offset = false;
-    while (true) switch (p.tok_ids[p.tok_i]) {
+    while (!lhs.qt.isInvalid()) switch (p.tok_ids[p.tok_i]) {
         .period => {
             const access_tok = p.tok_i;
             p.tok_i += 1;
@@ -9386,7 +9436,7 @@ fn offsetofMemberDesignator(
             lhs = ptr;
         },
         else => break,
-    };
+    } else return error.ParsingFailed;
     return .{
         .qt = base_qt,
         .val = if (runtime_offset)
@@ -9409,7 +9459,8 @@ fn computeOffsetExtra(p: *Parser, node: Node.Index, offset_so_far: *Value) !Valu
         .decl_ref_expr => return p.pointerValue(node, offset_so_far.*),
         .array_access_expr => |access| {
             const index_val = p.tree.value_map.get(access.index) orelse return .{};
-            var size = try Value.int(access.qt.sizeof(p.comp), p.comp);
+            const elem_size = access.qt.sizeofOrNull(p.comp) orelse return .{};
+            var size = try Value.int(elem_size, p.comp);
             const mul_overflow = try size.mul(size, index_val, p.comp.type_store.ptrdiff, p.comp);
 
             const add_overflow = try offset_so_far.add(size, offset_so_far.*, p.comp.type_store.ptrdiff, p.comp);
@@ -9433,9 +9484,9 @@ fn computeOffsetExtra(p: *Parser, node: Node.Index, offset_so_far: *Value) !Valu
 }
 
 /// Compute the offset (in bytes) of an expression from a base pointer.
-fn computeOffset(p: *Parser, res: Result) !Value {
-    var val: Value = if (res.val.opt_ref == .none) .zero else res.val;
-    return p.computeOffsetExtra(res.node, &val);
+fn computeOffset(p: *Parser, node: Node.Index) !Value {
+    var offset: Value = .zero;
+    return p.computeOffsetExtra(node, &offset);
 }
 
 /// unExpr
@@ -9492,10 +9543,11 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
                 }
             }
             if (!operand.qt.isInvalid()) {
-                if (!p.tree.isLval(operand.node)) {
+                if (p.tree.isLval(operand.node)) {
+                    addr_val = try p.computeOffset(operand.node);
+                } else {
                     try p.err(tok, .addr_of_rvalue, .{});
                 }
-                addr_val = try p.computeOffset(operand);
 
                 operand.qt = try p.comp.type_store.put(gpa, .{ .pointer = .{
                     .child = operand.qt,
@@ -9578,70 +9630,10 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
             try operand.un(p, .negate_expr, tok);
             return operand;
         },
-        .plus_plus => {
+        .plus_plus, .minus_minus => |op| {
             p.tok_i += 1;
-
             var operand = try p.expectResult(try p.unExpr(eval));
-            if (try operand.checkInvalidUn(p, .pre_inc_expr, tok)) return operand;
-
-            const scalar_kind = operand.qt.scalarKind(p.comp);
-            if (scalar_kind == .void_pointer)
-                try p.err(tok, .gnu_pointer_arith, .{});
-            if (scalar_kind == .none)
-                try p.err(tok, .invalid_argument_un, .{operand.qt});
-            if (!scalar_kind.isReal())
-                try p.err(p.tok_i, .complex_prefix_postfix_op, .{operand.qt});
-
-            if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
-                try p.err(tok, .not_assignable, .{});
-                return error.ParsingFailed;
-            }
-            const value_qt = operand.qt.nonAtomic(p.comp);
-            if (value_qt.get(p.comp, .pointer)) |pointer| {
-                try p.checkPtrArithmeticAllowed(pointer, p.tok_i, operand.node);
-            }
-
-            if (operand.val.is(.int, p.comp) or operand.val.is(.int, p.comp)) {
-                if (try operand.val.add(operand.val, .one, operand.qt, p.comp))
-                    try p.err(tok, .overflow, .{operand});
-            } else {
-                operand.val = .{};
-            }
-
-            try operand.un(p, .pre_inc_expr, tok);
-            return operand;
-        },
-        .minus_minus => {
-            p.tok_i += 1;
-
-            var operand = try p.expectResult(try p.unExpr(eval));
-            if (try operand.checkInvalidUn(p, .pre_dec_expr, tok)) return operand;
-
-            const scalar_kind = operand.qt.scalarKind(p.comp);
-            if (scalar_kind == .void_pointer)
-                try p.err(tok, .gnu_pointer_arith, .{});
-            if (scalar_kind == .none)
-                try p.err(tok, .invalid_argument_un, .{operand.qt});
-            if (!scalar_kind.isReal())
-                try p.err(p.tok_i, .complex_prefix_postfix_op, .{operand.qt});
-
-            if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
-                try p.err(tok, .not_assignable, .{});
-                return error.ParsingFailed;
-            }
-            const value_qt = operand.qt.nonAtomic(p.comp);
-            if (value_qt.get(p.comp, .pointer)) |pointer| {
-                try p.checkPtrArithmeticAllowed(pointer, p.tok_i, operand.node);
-            }
-
-            if (operand.val.is(.int, p.comp) or operand.val.is(.int, p.comp)) {
-                if (try operand.val.decrement(operand.val, operand.qt, p.comp))
-                    try p.err(tok, .overflow, .{operand});
-            } else {
-                operand.val = .{};
-            }
-
-            try operand.un(p, .pre_dec_expr, tok);
+            try operand.incDec(p, if (op == .plus_plus) .pre_inc_expr else .pre_dec_expr, tok);
             return operand;
         },
         .tilde => {
@@ -9927,7 +9919,7 @@ fn compoundLiteral(p: *Parser, l_paren: TokenIndex, decl_spec: DeclSpec) Error!R
     const qt = d.qt;
 
     var incomplete_array_ty = false;
-    switch (qt.base(p.comp).type) {
+    if (!qt.isInvalid()) switch (qt.base(p.comp).type) {
         .func => try p.err(p.tok_i, .func_init, .{}),
         .array => |array_ty| if (array_ty.len == .variable) {
             try p.err(p.tok_i, .vla_init, .{});
@@ -9938,7 +9930,7 @@ fn compoundLiteral(p: *Parser, l_paren: TokenIndex, decl_spec: DeclSpec) Error!R
             try p.err(p.tok_i, .variable_incomplete_ty, .{qt});
             return error.ParsingFailed;
         },
-    }
+    };
 
     const init_context = p.init_context;
     defer p.init_context = init_context;
@@ -9975,85 +9967,40 @@ fn compoundLiteral(p: *Parser, l_paren: TokenIndex, decl_spec: DeclSpec) Error!R
 fn suffixExpr(p: *Parser, lhs: Result) Error!?Result {
     switch (p.tok_ids[p.tok_i]) {
         .l_paren => return try p.callExpr(lhs),
-        .plus_plus => {
+        .plus_plus, .minus_minus => |op| {
             defer p.tok_i += 1;
-
             var operand = lhs;
-            if (try operand.checkInvalidUn(p, .real_expr, p.tok_i)) return operand;
-
-            const scalar_kind = operand.qt.scalarKind(p.comp);
-            if (scalar_kind == .void_pointer)
-                try p.err(p.tok_i, .gnu_pointer_arith, .{});
-            if (scalar_kind == .none)
-                try p.err(p.tok_i, .invalid_argument_un, .{operand.qt});
-            if (!scalar_kind.isReal())
-                try p.err(p.tok_i, .complex_prefix_postfix_op, .{operand.qt});
-
-            if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
-                try p.err(p.tok_i, .not_assignable, .{});
-                return error.ParsingFailed;
-            }
-            const value_qt = operand.qt.nonAtomic(p.comp);
-            if (value_qt.get(p.comp, .pointer)) |pointer| {
-                try p.checkPtrArithmeticAllowed(pointer, p.tok_i, operand.node);
-            }
-
-            try operand.un(p, .post_inc_expr, p.tok_i);
-            return operand;
-        },
-        .minus_minus => {
-            defer p.tok_i += 1;
-
-            var operand = lhs;
-            if (try operand.checkInvalidUn(p, .real_expr, p.tok_i)) return operand;
-
-            const scalar_kind = operand.qt.scalarKind(p.comp);
-            if (scalar_kind == .void_pointer)
-                try p.err(p.tok_i, .gnu_pointer_arith, .{});
-            if (scalar_kind == .none)
-                try p.err(p.tok_i, .invalid_argument_un, .{operand.qt});
-            if (!scalar_kind.isReal())
-                try p.err(p.tok_i, .complex_prefix_postfix_op, .{operand.qt});
-
-            if (!p.tree.isLval(operand.node) or operand.qt.@"const") {
-                try p.err(p.tok_i, .not_assignable, .{});
-                return error.ParsingFailed;
-            }
-            const value_qt = operand.qt.nonAtomic(p.comp);
-            if (value_qt.get(p.comp, .pointer)) |pointer| {
-                try p.checkPtrArithmeticAllowed(pointer, p.tok_i, operand.node);
-            }
-
-            try operand.un(p, .post_dec_expr, p.tok_i);
+            try operand.incDec(p, if (op == .plus_plus) .post_inc_expr else .post_dec_expr, p.tok_i);
             return operand;
         },
         .l_bracket => {
             const l_bracket = p.tok_i;
             p.tok_i += 1;
-            var index = try p.expect(expr);
+            const rhs = try p.expect(expr);
             try p.expectClosing(l_bracket, .r_bracket);
 
-            const array_before_conversion = lhs;
-            const index_before_conversion = index;
-            var ptr = lhs;
+            var converted_lhs = lhs;
+            var converted_rhs = rhs;
+            try converted_lhs.valueConversion(p);
+            try converted_rhs.valueConversion(p);
 
-            try ptr.valueConversion(p);
-            try index.valueConversion(p);
+            var ptr, var index, const array_before_conversion, const index_before_conversion =
+                if (!converted_lhs.qt.is(p.comp, .pointer) and converted_rhs.qt.is(p.comp, .pointer))
+                    .{ converted_rhs, converted_lhs, rhs, lhs }
+                else
+                    .{ converted_lhs, converted_rhs, lhs, rhs };
+
             if (ptr.qt.get(p.comp, .pointer)) |pointer_ty| {
                 ptr.qt = pointer_ty.child;
-                if (index.qt.isRealInt(p.comp)) {
+                if (!index.qt.isRealInt(p.comp)) {
+                    try p.err(l_bracket, .invalid_index, .{});
+                } else if (ptr.qt.hasIncompleteSize(p.comp) and !ptr.qt.is(p.comp, .void)) {
+                    try p.err(l_bracket, .subscript_incomplete_ty, .{ptr.qt});
+                    ptr.qt = .invalid;
+                } else {
+                    if (ptr.qt.is(p.comp, .void)) try p.err(l_bracket, .gnu_pointer_arith, .{});
                     try p.checkArrayBounds(index_before_conversion, array_before_conversion, l_bracket);
-                } else {
-                    try p.err(l_bracket, .invalid_index, .{});
                 }
-            } else if (index.qt.get(p.comp, .pointer)) |pointer_ty| {
-                index.qt = pointer_ty.child;
-                if (ptr.qt.isRealInt(p.comp)) {
-                    try p.checkArrayBounds(array_before_conversion, index_before_conversion, l_bracket);
-                } else {
-                    try p.err(l_bracket, .invalid_index, .{});
-                }
-                std.mem.swap(Result, &ptr, &index);
             } else if (ptr.qt.get(p.comp, .vector)) |vector_ty| {
                 ptr = array_before_conversion;
                 ptr.qt = vector_ty.elem;
@@ -10689,17 +10636,14 @@ fn boundsSafetyCheckArrayAccess(p: *Parser, lhs: Result, rhs: Result, l_bracket:
     }
 }
 
-fn boundsSafetyCheckPointerArithmetic(p: *Parser, lhs: QualType, rhs: QualType, tok: TokenIndex, node: Tree.Node.Index) !void {
-    if (!p.comp.hasClangStyleBoundsSafety()) return;
-
-    const pointer = if (rhs.isInt(p.comp))
-        lhs.get(p.comp, .pointer) orelse return
-    else if (lhs.isInt(p.comp))
-        rhs.get(p.comp, .pointer) orelse return
-    else
-        return;
-
-    try p.checkPtrArithmeticAllowed(pointer, tok, node);
+fn checkPtrArithmeticType(p: *Parser, pointer: Type.Pointer, tok: TokenIndex) !enum { valid, invalid } {
+    if (pointer.child.is(p.comp, .void)) {
+        try p.err(tok, .gnu_pointer_arith, .{});
+    } else if (pointer.child.hasIncompleteSize(p.comp)) {
+        try p.err(tok, .ptr_arithmetic_incomplete, .{pointer.child});
+        return .invalid;
+    }
+    return .valid;
 }
 
 fn checkPtrArithmeticAllowed(p: *Parser, pointer: Type.Pointer, tok: TokenIndex, node: Tree.Node.Index) !void {

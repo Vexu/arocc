@@ -52,6 +52,13 @@ _Static_assert(!arr, "");
 
 _Static_assert(4.2, "");
 
+void invalid_constants(int i) {
+    int a[] = {[i + (void)0] = 1};
+    switch (i) {
+        case 1 ... i: break;
+    }
+}
+
 /** manifest:
 syntax
 
@@ -78,4 +85,6 @@ const decl folding.c:50:16: error: static assertion expression is not an integra
 const decl folding.c:51:16: error: static assertion failed due to requirement '!arr'
 const decl folding.c:53:16: warning: implicit conversion from 'double' to '_Bool' changes value from 4.2 to true [-Wfloat-conversion]
 const decl folding.c:53:16: error: static assertion expression is not an integral constant expression
+const decl folding.c:56:19: error: invalid operands to binary expression ('int' and 'void')
+const decl folding.c:58:20: error: case value must be an integer constant expression
 */

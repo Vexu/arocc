@@ -47,6 +47,16 @@ static int explode8 = !((Hmm *)1337)->n;
 static int explode9 = ((Hmm *)1337)->n--;
 static int explode10 = ((Hmm *)1337)->n++;
 
+struct F;
+void incomplete_pointer_arithmetic(struct F *p, _Atomic(struct F *) q) {
+    ++p;
+    --p;
+    p++;
+    p--;
+    ++q;
+    q--;
+}
+
 /** manifest:
 syntax
 
@@ -64,4 +74,10 @@ unary expressions.c:24:5: error: address of register variable requested
 unary expressions.c:28:12: error: invalid type 'int *' to __real operator
 unary expressions.c:32:11: error: address of bit-field requested
 unary expressions.c:36:5: error: unknown type name 'inl'
+unary expressions.c:52:5: error: arithmetic on a pointer to an incomplete type 'struct F'
+unary expressions.c:53:5: error: arithmetic on a pointer to an incomplete type 'struct F'
+unary expressions.c:54:6: error: arithmetic on a pointer to an incomplete type 'struct F'
+unary expressions.c:55:6: error: arithmetic on a pointer to an incomplete type 'struct F'
+unary expressions.c:56:5: error: arithmetic on a pointer to an incomplete type 'struct F'
+unary expressions.c:57:6: error: arithmetic on a pointer to an incomplete type 'struct F'
 */

@@ -6,6 +6,7 @@ void foo(void *a, void *b) {
     --a;
     b++;
     b--;
+    a[0];
 }
 
 /** manifest:
@@ -19,4 +20,5 @@ gnu pointer arith.c:5:5: warning: arithmetic on pointers to void is a GNU extens
 gnu pointer arith.c:6:5: warning: arithmetic on pointers to void is a GNU extension [-Wgnu-pointer-arith]
 gnu pointer arith.c:7:6: warning: arithmetic on pointers to void is a GNU extension [-Wgnu-pointer-arith]
 gnu pointer arith.c:8:6: warning: arithmetic on pointers to void is a GNU extension [-Wgnu-pointer-arith]
+gnu pointer arith.c:9:6: warning: arithmetic on pointers to void is a GNU extension [-Wgnu-pointer-arith]
 */
