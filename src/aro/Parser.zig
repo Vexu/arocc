@@ -9484,9 +9484,9 @@ fn computeOffsetExtra(p: *Parser, node: Node.Index, offset_so_far: *Value) !Valu
 }
 
 /// Compute the offset (in bytes) of an expression from a base pointer.
-fn computeOffset(p: *Parser, res: Result) !Value {
-    var val: Value = if (res.val.opt_ref == .none) .zero else res.val;
-    return p.computeOffsetExtra(res.node, &val);
+fn computeOffset(p: *Parser, node: Node.Index) !Value {
+    var offset: Value = .zero;
+    return p.computeOffsetExtra(node, &offset);
 }
 
 /// unExpr
@@ -9543,10 +9543,11 @@ fn unExpr(p: *Parser, eval: bool) Error!?Result {
                 }
             }
             if (!operand.qt.isInvalid()) {
-                if (!p.tree.isLval(operand.node)) {
+                if (p.tree.isLval(operand.node)) {
+                    addr_val = try p.computeOffset(operand.node);
+                } else {
                     try p.err(tok, .addr_of_rvalue, .{});
                 }
-                addr_val = try p.computeOffset(operand);
 
                 operand.qt = try p.comp.type_store.put(gpa, .{ .pointer = .{
                     .child = operand.qt,
